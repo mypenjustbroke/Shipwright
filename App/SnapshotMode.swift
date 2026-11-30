@@ -112,6 +112,10 @@ enum SnapshotMode {
             d.needsSetup = false
         }
 
+        shots.append(("view_exterior", AnyView(ViewModeHarness(doc: generated, mode: .exterior)), CGSize(width: 1400, height: 820)))
+        shots.append(("view_destruction", AnyView(ViewModeHarness(doc: generated, mode: .destruction)), CGSize(width: 1400, height: 820)))
+        shots.append(("settings_shortcuts", AnyView(ShortcutsSettingsView().frame(width: 560, height: 900)), CGSize(width: 560, height: 900)))
+
         for (name, view, size) in shots {
             let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
             if let only = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_ONLY"], !name.hasPrefix(only) { continue }
@@ -174,4 +178,10 @@ private struct JoinHarness: View {
     @State var doc: ShipDocument
     var pick: Set<UUID>
     var body: some View { EditorView(document: $doc, initialTab: .rooms, initialMultiSelect: pick) }
+}
+
+private struct ViewModeHarness: View {
+    @State var doc: ShipDocument
+    var mode: ViewMode
+    var body: some View { EditorView(document: $doc, initialTab: .loadout, initialViewMode: mode) }
 }

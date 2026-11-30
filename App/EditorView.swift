@@ -44,6 +44,13 @@ enum Selection: Equatable {
     case none, room(UUID), door(UUID), mount(UUID), engine(UUID)
 }
 
+enum ViewMode: String, CaseIterable, Identifiable {
+    case editor, exterior, destruction
+    var id: String { rawValue }
+    var label: String { switch self { case .editor: return "Editor"; case .exterior: return "Exterior"; case .destruction: return "Destruction" } }
+    var icon: String { switch self { case .editor: return "square.grid.3x3"; case .exterior: return "airplane"; case .destruction: return "burst" } }
+}
+
 enum InspectorTab: String, CaseIterable, Identifiable {
     case ship = "Ship", rooms = "Systems", loadout = "Loadout", hull = "Hull", customize = "Customization", check = "Check"
     var id: String { rawValue }
@@ -84,12 +91,15 @@ struct EditorView: View {
     @State private var multiSelect: Set<UUID> = []
     @State private var mirrorMode: MirrorMode = .off
     @State private var mirrorAxisOverride: Int?        // doubled tiles; nil = ship centre
+    @State private var viewMode: ViewMode = .editor
+    @State private var animateToken = 0
+    @State private var destroyToken = 0
 
     struct AlertInfo: Identifiable { let id = UUID(); let title: String; let message: String }
 
     init(document: Binding<ShipDocument>, initialTab: InspectorTab = .ship, initialSelection: Selection? = nil,
          initialTool: Tool = .select, initialShape: Set<Tile> = [], initialMirror: MirrorMode = .off,
-         initialMultiSelect: Set<UUID> = []) {
+         initialMultiSelect: Set<UUID> = [], initialViewMode: ViewMode = .editor) {
         _document = document
         _tab = State(initialValue: initialTab)
         _selection = State(initialValue: initialSelection ?? .none)
@@ -97,6 +107,7 @@ struct EditorView: View {
         _pendingShape = State(initialValue: initialShape)
         _mirrorMode = State(initialValue: initialMirror)
         _multiSelect = State(initialValue: initialMultiSelect)
+        _viewMode = State(initialValue: initialViewMode)
     }
 
     private var ship: Ship { draft ?? document.ship }
@@ -104,19 +115,26 @@ struct EditorView: View {
     var body: some View {
         HSplitView {
             VStack(spacing: 0) {
-                CanvasView(ship: ship, preview: preview, tool: tool, selection: $selection, zoom: zoom,
-                           showGrid: showGrid, showShield: showShield, catalog: app.catalog,
-                           draft: $draft, commit: commit, recenterToken: recenter, pendingShape: $pendingShape,
-                           mirrorMode: mirrorMode, mirrorAxis2: mirrorAxis2, multiSelect: $multiSelect)
-                Divider()
-                HStack {
-                    Image(systemName: tool.icon)
-                    Text(tool.help).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    Spacer()
-                    Text("\(ship.rooms.count) rooms · \(ship.doors.count) doors · \(ship.mounts.count) mounts")
-                        .font(.caption).foregroundStyle(.secondary)
+                switch viewMode {
+                case .editor:
+                    CanvasView(ship: ship, preview: preview, tool: tool, selection: $selection, zoom: zoom,
+                               showGrid: showGrid, showShield: showShield, catalog: app.catalog,
+                               draft: $draft, commit: commit, recenterToken: recenter, pendingShape: $pendingShape,
+                               mirrorMode: mirrorMode, mirrorAxis2: mirrorAxis2, multiSelect: $multiSelect)
+                    Divider()
+                    HStack {
+                        Image(systemName: tool.icon)
+                        Text(tool.help).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Spacer()
+                        Text("\(ship.rooms.count) rooms · \(ship.doors.count) doors · \(ship.mounts.count) mounts")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                case .exterior:
+                    ExteriorView(ship: document.ship, zoom: zoom, animateToken: animateToken)
+                case .destruction:
+                    DestructionView(ship: document.ship, zoom: zoom, playToken: destroyToken)
                 }
-                .padding(.horizontal, 10).padding(.vertical, 5)
             }
             .frame(minWidth: 620)
 
@@ -129,33 +147,34 @@ struct EditorView: View {
         }
         .toolbar {
             ToolbarItem(placement: .navigation) {
+                Picker("View", selection: $viewMode) {
+                    ForEach(ViewMode.allCases) { m in Label(m.label, systemImage: m.icon).tag(m) }
+                }
+                .pickerStyle(.segmented)
+                .help("Editor / Exterior / Destruction view")
+            }
+            ToolbarItem(placement: .navigation) {
                 Picker("Tool", selection: $tool) {
                     ForEach(availableTools) { t in Label(t.label, systemImage: t.icon).tag(t) }
                 }
                 .pickerStyle(.segmented)
                 .help("Editing tool")
+                .disabled(viewMode != .editor)
             }
             ToolbarItemGroup {
                 Button { recenter += 1 } label: { Label("Centre", systemImage: "scope") }.help("Scroll to the ship")
                 Toggle(isOn: $showGrid) { Label("Grid", systemImage: "grid") }.help("Show grid")
                 Toggle(isOn: $showShield) { Label("Shield", systemImage: "shield") }.help("Show shield ellipse")
                 Button { zoom = max(0.4, zoom / 1.25) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
-                    .keyboardShortcut("-", modifiers: .command)
                 Button { zoom = 1 } label: { Text("\(Int(zoom * 100))%").monospacedDigit().frame(width: 44) }
                     .help("Actual size")
                 Button { zoom = min(3, zoom * 1.25) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
-                    .keyboardShortcut("=", modifiers: .command)
                 Button { exportFile() } label: { Label("Export .ftl", systemImage: "square.and.arrow.up") }
-                    .help("Export a Slipstream .ftl mod (⌘E)")
+                    .help("Export a Slipstream .ftl mod")
             }
         }
-        .focusedSceneValue(\.exportActions, ExportActions(exportFile: exportFile, exportToMods: exportToMods))
+        .focusedSceneValue(\.editorActions, EditorActions(perform: perform))
         .onDeleteCommand(perform: deleteSelection)
-        .background {
-            Button("Join Rooms") { joinSelected() }
-                .keyboardShortcut("j", modifiers: .command)
-                .hidden()
-        }
         .onExitCommand { multiSelect = [] }
         .onChange(of: multiSelect) { _, m in if m.count >= 2 { tab = .rooms } }
         .onKeyPress(.return) {
@@ -186,6 +205,41 @@ struct EditorView: View {
     private var availableTools: [Tool] {
         if case .imported = ship.art { return Tool.allCases.filter { $0 != .engine } }
         return Tool.allCases.filter { $0 != .art }
+    }
+
+    func perform(_ a: HotkeyAction) {
+        switch a {
+        case .viewEditor: viewMode = .editor
+        case .viewExterior: viewMode = .exterior
+        case .viewDestruction: viewMode = .destruction
+        case .animateWeapons: viewMode = .exterior; animateToken += 1
+        case .playDestruction: viewMode = .destruction; destroyToken += 1
+        case .toolSelect: pick(.select)
+        case .toolRooms: pick(.room)
+        case .toolShape: pick(.shape)
+        case .toolDoors: pick(.door)
+        case .toolMounts: pick(.mount)
+        case .toolEngines: pick(.engine)
+        case .toolArt: pick(.art)
+        case .zoomIn: zoom = min(3, zoom * 1.25)
+        case .zoomOut: zoom = max(0.4, zoom / 1.25)
+        case .zoomActual: zoom = 1
+        case .centre: viewMode = .editor; recenter += 1
+        case .toggleGrid: showGrid.toggle()
+        case .toggleShield: showShield.toggle()
+        case .joinRooms: joinSelected()
+        case .addMissingDoors:
+            var s = document.ship
+            if s.addMissingDoors() > 0 { document.ship = s } else { NSSound.beep() }
+        case .exportFile: exportFile()
+        case .exportToMods: exportToMods()
+        }
+    }
+
+    private func pick(_ t: Tool) {
+        guard availableTools.contains(t) else { NSSound.beep(); return }
+        viewMode = .editor
+        tool = t
     }
 
     func joinSelected() {
