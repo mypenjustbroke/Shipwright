@@ -15,6 +15,7 @@ struct CanvasView: View {
     @Binding var draft: Ship?
     let commit: (Ship) -> Void
     var recenterToken: Int = 0
+    @Binding var pendingShape: Set<Tile>
 
     static let originTiles = CGPoint(x: 15, y: 10)
     static let worldTiles = CGSize(width: 60, height: 36)
@@ -32,6 +33,7 @@ struct CanvasView: View {
         case resizingRoom(id: UUID, base: Ship)
         case movingMount(id: UUID, grab: CGPoint, base: Ship)
         case movingArt(startWorld: CGPoint, base: Ship)
+        case painting(erase: Bool)
         case ignored
     }
 
@@ -139,10 +141,30 @@ struct CanvasView: View {
                              at: CGPoint(x: rr.midX, y: rr.maxY - 7))
                 }
             }
-            if selection == .room(r.id) {
-                ctx.stroke(Path(rr.insetBy(dx: 2, dy: 2)), with: .color(.accentColor), lineWidth: 3)
+        }
+
+        // shaped rooms: soften the walls between pieces of one group (FTL draws a wall + door there)
+        for seg in internalJoins() {
+            var p = Path(); p.move(to: seg.0); p.addLine(to: seg.1)
+            ctx.stroke(p, with: .color(Color(red: 0.86, green: 0.85, blue: 0.82)), lineWidth: 3)
+            ctx.stroke(p, with: .color(.black.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
+
+        // selection (a shaped room highlights as one)
+        if case .room(let id) = selection, let sel = ship.room(id: id) {
+            let members = sel.groupID.map { ship.groupMembers($0) } ?? [sel]
+            for m in members { ctx.stroke(Path(rect(m).insetBy(dx: 2, dy: 2)), with: .color(.accentColor), lineWidth: 3) }
+            if sel.groupID == nil {
+                let rr = rect(sel)
                 ctx.fill(Path(CGRect(x: rr.maxX - 9, y: rr.maxY - 9, width: 9, height: 9)), with: .color(.accentColor))
             }
+        }
+
+        // shape being painted
+        for t in pendingShape {
+            let r = CGRect(x: CGFloat(t.x) * T, y: CGFloat(t.y) * T, width: T, height: T)
+            ctx.fill(Path(r), with: .color(.accentColor.opacity(0.35)))
+            ctx.stroke(Path(r.insetBy(dx: 0.5, dy: 0.5)), with: .color(.accentColor.opacity(0.8)), lineWidth: 1)
         }
 
         // doors
@@ -212,6 +234,26 @@ struct CanvasView: View {
         }
     }
 
+    /// Wall segments shared by two pieces of the same shaped room.
+    private func internalJoins() -> [(CGPoint, CGPoint)] {
+        var out: [(CGPoint, CGPoint)] = []
+        let grouped = ship.rooms.filter { $0.groupID != nil }
+        for (i, a) in grouped.enumerated() {
+            for b in grouped[(i + 1)...] where a.groupID == b.groupID {
+                if a.x + a.w == b.x || b.x + b.w == a.x {
+                    let x = CGFloat(a.x + a.w == b.x ? b.x : a.x) * T
+                    let lo = max(a.y, b.y), hi = min(a.y + a.h, b.y + b.h)
+                    if hi > lo { out.append((CGPoint(x: x, y: CGFloat(lo) * T + 3), CGPoint(x: x, y: CGFloat(hi) * T - 3))) }
+                } else if a.y + a.h == b.y || b.y + b.h == a.y {
+                    let y = CGFloat(a.y + a.h == b.y ? b.y : a.y) * T
+                    let lo = max(a.x, b.x), hi = min(a.x + a.w, b.x + b.w)
+                    if hi > lo { out.append((CGPoint(x: CGFloat(lo) * T + 3, y: y), CGPoint(x: CGFloat(hi) * T - 3, y: y))) }
+                }
+            }
+        }
+        return out
+    }
+
     // MARK: interaction
 
     private func nearestEdge(_ w: CGPoint) -> (x: Int, y: Int, vertical: Bool) {
@@ -260,7 +302,7 @@ struct CanvasView: View {
             if let r = roomAt(w) {
                 selection = .room(r.id)
                 let rr = rect(r)
-                if w.x > rr.maxX - 10 && w.y > rr.maxY - 10 { drag = .resizingRoom(id: r.id, base: base) }
+                if r.groupID == nil && w.x > rr.maxX - 10 && w.y > rr.maxY - 10 { drag = .resizingRoom(id: r.id, base: base) }
                 else { drag = .movingRoom(id: r.id, startTile: tile(w), base: base) }
                 return
             }
@@ -277,6 +319,9 @@ struct CanvasView: View {
             } else { drag = .ignored }
         case .art:
             drag = .movingArt(startWorld: w, base: base)
+        case .shape:
+            let erase = NSEvent.modifierFlags.contains(.option) || pendingShape.contains(Tile(tile(w).x, tile(w).y))
+            drag = .painting(erase: erase)
         }
     }
 
@@ -287,7 +332,7 @@ struct CanvasView: View {
         case .movingRoom(let id, let st, let base):
             var s = base
             let t = tile(w)
-            if s.moveRoom(id: id, dx: t.x - st.x, dy: t.y - st.y) { draft = s } else if draft == nil { draft = base }
+            if s.moveRoomOrGroup(id: id, dx: t.x - st.x, dy: t.y - st.y) { draft = s } else if draft == nil { draft = base }
         case .resizingRoom(let id, let base):
             var s = base
             guard let i = s.rooms.firstIndex(where: { $0.id == id }) else { return }
@@ -306,6 +351,10 @@ struct CanvasView: View {
                 s.mounts[i].x = Int((w.x - grab.x).rounded()); s.mounts[i].y = Int((w.y - grab.y).rounded())
                 draft = s
             }
+        case .painting(let erase):
+            let t = tile(w), k = Tile(t.x, t.y)
+            if erase { pendingShape.remove(k) }
+            else if ship.roomIndex(atTile: t.x, t.y) == nil { pendingShape.insert(k) }
         case .movingArt(let start, let base):
             var s = base
             if case .imported(var a) = s.art {
@@ -329,6 +378,8 @@ struct CanvasView: View {
             commit(s)
         case .movingRoom, .resizingRoom, .movingMount, .movingArt:
             if let d = draft { commit(d) }
+        case .painting:
+            break
         case .ignored:
             if tool == .door {
                 var s = ship

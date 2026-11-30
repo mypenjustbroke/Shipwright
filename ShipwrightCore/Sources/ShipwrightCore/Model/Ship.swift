@@ -5,8 +5,10 @@ public let tileSize = 35
 public struct Room: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var x: Int, y: Int, w: Int, h: Int
-    public init(id: UUID = UUID(), x: Int, y: Int, w: Int, h: Int) {
-        self.id = id; self.x = x; self.y = y; self.w = w; self.h = h
+    /// Rooms sharing a groupID form one shaped room in the editor (FTL itself only knows rectangles).
+    public var groupID: UUID?
+    public init(id: UUID = UUID(), x: Int, y: Int, w: Int, h: Int, groupID: UUID? = nil) {
+        self.id = id; self.x = x; self.y = y; self.w = w; self.h = h; self.groupID = groupID
     }
     public func contains(tileX: Int, tileY: Int) -> Bool {
         tileX >= x && tileX < x + w && tileY >= y && tileY < y + h
@@ -195,6 +197,13 @@ public enum StripeStyle: String, Codable, CaseIterable, Hashable, Sendable {
     public var displayName: String { self == .styleDefault ? "Style default" : rawValue.capitalized }
 }
 
+public enum HullContour: String, Codable, CaseIterable, Hashable, Sendable {
+    case rounded, sloped, blocky
+    public var displayName: String {
+        switch self { case .rounded: return "Rounded"; case .sloped: return "Sloped (45°)"; case .blocky: return "Blocky" }
+    }
+}
+
 public enum Emblem: String, Codable, CaseIterable, Hashable, Sendable {
     case none, star, ring, chevron, skull, gear, wings, bolt
     public var displayName: String { rawValue.capitalized }
@@ -214,6 +223,10 @@ public struct HullLook: Codable, Hashable, Sendable {
     public var emblem: Emblem = .none
     public var registration: String = ""
     public var outline: Int = 2              // 1…3 px
+    public var contour: HullContour = .rounded
+    public var slope: Int = 18               // size of 45° slopes / corner rounding (px)
+    public var fillGaps: Int = 0             // plate over notches up to ~2× this (px)
+    public var margin: Int?                  // hull thickness around rooms; nil = style default
 
     public init() {}
 
@@ -232,6 +245,10 @@ public struct HullLook: Codable, Hashable, Sendable {
         emblem = try c.decodeIfPresent(Emblem.self, forKey: .emblem) ?? d.emblem
         registration = try c.decodeIfPresent(String.self, forKey: .registration) ?? d.registration
         outline = try c.decodeIfPresent(Int.self, forKey: .outline) ?? d.outline
+        contour = try c.decodeIfPresent(HullContour.self, forKey: .contour) ?? d.contour
+        slope = try c.decodeIfPresent(Int.self, forKey: .slope) ?? d.slope
+        fillGaps = try c.decodeIfPresent(Int.self, forKey: .fillGaps) ?? d.fillGaps
+        margin = try c.decodeIfPresent(Int.self, forKey: .margin)
     }
 }
 

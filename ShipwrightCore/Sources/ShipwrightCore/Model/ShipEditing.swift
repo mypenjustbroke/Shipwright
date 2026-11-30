@@ -51,11 +51,26 @@ public extension Ship {
             let rs = rooms.filter { $0.x <= col && col < $0.x + $0.w }
             return ((rs.map(\.y).min() ?? gb.minY) * T, (rs.map { $0.y + $0.h }.max() ?? gb.maxY) * T)
         }
+        // Prefer columns that reach the ship's outer top/bottom edge, so a weapon never ends up
+        // inside a notch (which "fill gaps" may plate over). Avoid stacking two mounts in one column.
+        var usedTop = Set<Int>(), usedBottom = Set<Int>()
+        func edgeColumn(_ frac: Double, top: Bool) -> Int {
+            let want = column(frac)
+            let order = (0..<cols).map { gb.minX + $0 }.sorted { abs($0 - want) < abs($1 - want) }
+            let outer = top ? gb.minY * T : gb.maxY * T
+            let used = top ? usedTop : usedBottom
+            let pick = order.first { c in !used.contains(c) && (top ? extent(c).top : extent(c).bottom) == outer }
+                ?? order.first { !used.contains($0) } ?? want
+            if top { usedTop.insert(pick) } else { usedBottom.insert(pick) }
+            return pick
+        }
         func top(_ frac: Double, dx: Int = 0) -> WeaponMount {
-            let col = column(frac); return WeaponMount(x: col * T + T / 2 + dx, y: extent(col).top - edge, rotate: true, mirror: true, slide: .up)
+            let col = edgeColumn(frac, top: true)
+            return WeaponMount(x: col * T + T / 2 + dx, y: extent(col).top - edge, rotate: true, mirror: true, slide: .up)
         }
         func bottom(_ frac: Double, dx: Int = 0) -> WeaponMount {
-            let col = column(frac); return WeaponMount(x: col * T + T / 2 + dx, y: extent(col).bottom + edge, rotate: true, mirror: false, slide: .down)
+            let col = edgeColumn(frac, top: false)
+            return WeaponMount(x: col * T + T / 2 + dx, y: extent(col).bottom + edge, rotate: true, mirror: false, slide: .down)
         }
         func spread(_ i: Int, _ count: Int, _ a: Double, _ b: Double) -> Double {
             count <= 1 ? (a + b) / 2 : a + (b - a) * Double(i) / Double(count - 1)

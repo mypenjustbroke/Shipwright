@@ -47,6 +47,30 @@ struct CustomizationPane: View {
         } header: { header("Style") }
 
         Section {
+            Picker("Contour", selection: lookBinding(p, \.contour)) {
+                ForEach(HullContour.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            if p.look.contour == .sloped {
+                Slider(value: Binding(get: { Double(p.look.slope) }, set: { var q = p; q.look.slope = Int($0); set(q) }), in: 4...40, step: 2) {
+                    Text("Slope size: \(p.look.slope) px")
+                }
+            }
+            Slider(value: Binding(get: { Double(p.look.fillGaps) }, set: { var q = p; q.look.fillGaps = Int($0); set(q) }), in: 0...150, step: 5) {
+                Text("Fill gaps: \(p.look.fillGaps == 0 ? "off" : "\(p.look.fillGaps * 2) px")")
+            }
+            HStack {
+                Toggle("Custom hull thickness", isOn: Binding(get: { p.look.margin != nil },
+                                                             set: { var q = p; q.look.margin = $0 ? 16 : nil; set(q) }))
+                if let m = p.look.margin {
+                    Stepper("\(m) px", value: Binding(get: { m }, set: { var q = p; q.look.margin = $0; set(q) }), in: 8...36, step: 2)
+                }
+            }
+            Text("Sloped cuts 45° bevels at every step for clean angled hulls. Fill gaps plates over notches and openings (like the hole under an arch) up to the size shown.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { header("Hull shape") }
+
+        Section {
             Picker("Rendering", selection: Binding(get: { p.look.render == .smooth ? .pixel : p.look.render },
                                                    set: { var q = p; q.look.render = $0; set(q) })) {
                 ForEach(HullRender.choices, id: \.self) { Text($0.displayName).tag($0) }

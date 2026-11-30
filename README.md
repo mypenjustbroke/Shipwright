@@ -19,6 +19,10 @@ doesn't work on Apple-Silicon Macs.
   setting; it seats crew in blueprint order at Piloting → Engines → Shields → Weapons → Sensors →
   Doors, so Shipwright orders the `<crewCount>` lines to land everyone where you chose
   (that seating order is our understanding of the game — confirm in the hangar).
+- **Shaped rooms** — the Shape tool paints any tile shape (arches, L's, steps); it's kept as one room in
+  the editor. FTL rooms must be rectangles, so it exports as the fewest rectangles joined by doors.
+- **Hull shape** (Customization): rounded / sloped 45° / blocky contours, slope size, hull thickness,
+  and *fill gaps* to plate over notches and openings.
 - **Bring your own art** — import a PNG and drag it under the rooms.
 - **Export a Slipstream `.ftl` mod** that replaces one hangar slot. A validator blocks exports
   that would break the game. Your game files are never touched.

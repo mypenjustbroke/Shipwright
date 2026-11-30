@@ -57,12 +57,35 @@ enum SnapshotMode {
             shots.append((name, AnyView(EditorHarness(doc: d, tab: .hull)), CGSize(width: 1400, height: 820)))
         }
 
+        // the user's arch as one shaped room, with hull-shape options
+        do {
+            var arch = Ship(targetSlot: "PLAYER_SHIP_CIRCLE")
+            var tiles = Set<Tile>()
+            for x in 0..<10 { for y in 0..<2 { tiles.insert(Tile(x, y)) } }
+            for y in 2..<5 { for x in [0, 1, 8, 9] { tiles.insert(Tile(x, y)) } }
+            if let id = try? arch.makeShapedRoom(tiles) { arch.assign(.weapons, toRoom: id, catalog: catalog) }
+            let pilot = Room(x: 10, y: 1, w: 1, h: 2); arch.rooms.append(pilot); arch.assign(.pilot, toRoom: pilot.id, catalog: catalog)
+            arch.doors.append(Door(x: 10, y: 1, vertical: true))
+            let eng = Room(x: -2, y: 2, w: 2, h: 2); arch.rooms.append(eng); arch.assign(.engines, toRoom: eng.id, catalog: catalog)
+            arch.doors.append(Door(x: 0, y: 3, vertical: true))
+            arch.weaponSlots = 2; arch.autoPlaceMounts(.sides)
+            for (name, contour, fill) in [("arch_rounded_open", HullContour.rounded, 0), ("arch_sloped_filled", .sloped, 95), ("arch_blocky_filled", .blocky, 95)] {
+                var look = HullLook(); look.contour = contour; look.fillGaps = fill; look.slope = 26
+                var d = ShipDocument(); d.needsSetup = false; d.ship = arch
+                d.ship.art = .generated(HullParams(style: .federation, nose: 1, tail: 0, fins: 0, pods: 1, look: look))
+                let sel = d.ship.rooms.first { $0.groupID != nil }.map { Selection.room($0.id) }
+                shots.append((name, AnyView(EditorHarness(doc: d, tab: .rooms, selectRoom: sel)), CGSize(width: 1400, height: 820)))
+            }
+        }
+
         for (name, view, size) in shots {
-            let host = NSHostingView(rootView: view.environmentObject(app).preferredColorScheme(.dark))
+            let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
+            if let only = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_ONLY"], !name.hasPrefix(only) { continue }
+            let host = NSHostingView(rootView: view.environmentObject(app).preferredColorScheme(light ? .light : .dark))
             host.frame = CGRect(origin: .zero, size: size)
             let win = NSWindow(contentRect: CGRect(x: -20000, y: -20000, width: size.width, height: size.height),
                                styleMask: [.titled], backing: .buffered, defer: false)
-            win.appearance = NSAppearance(named: .darkAqua)
+            win.appearance = NSAppearance(named: light ? .aqua : .darkAqua)
             win.backgroundColor = .windowBackgroundColor
             host.wantsLayer = true
             host.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
@@ -97,8 +120,10 @@ private struct EditorHarness: View {
     @State var doc: ShipDocument
     var tab: InspectorTab
     var selectFirstRoom = false
+    var selectRoom: Selection? = nil
 
     var body: some View {
-        EditorView(document: $doc, initialTab: tab, initialSelection: selectFirstRoom ? doc.ship.rooms.dropFirst(6).first.map { .room($0.id) } : nil)
+        EditorView(document: $doc, initialTab: tab,
+                   initialSelection: selectRoom ?? (selectFirstRoom ? doc.ship.rooms.dropFirst(6).first.map { .room($0.id) } : nil))
     }
 }

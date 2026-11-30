@@ -73,13 +73,16 @@ public struct Mask {
         return m
     }
 
+    public enum Metric { case round, diamond, square }
+
     /// Chamfer distance (in px) from each "on" pixel to the nearest "off" pixel; 0 outside.
-    public func insideDistance() -> [Float] {
+    public func insideDistance(_ metric: Metric = .round, edgeIsOff: Bool = true) -> [Float] {
         let inf: Float = 1e9
         var d = [Float](repeating: 0, count: w * h)
         for i in 0..<px.count { d[i] = px[i] >= 128 ? inf : 0 }
-        let a: Float = 1, b: Float = 1.4142
-        func get(_ x: Int, _ y: Int) -> Float { (x < 0 || y < 0 || x >= w || y >= h) ? 0 : d[y * w + x] }
+        let a: Float = 1
+        let b: Float = metric == .round ? 1.4142 : metric == .diamond ? 2 : 1
+        func get(_ x: Int, _ y: Int) -> Float { (x < 0 || y < 0 || x >= w || y >= h) ? (edgeIsOff ? 0 : inf) : d[y * w + x] }
         for y in 0..<h { for x in 0..<w where d[y * w + x] > 0 {
             d[y * w + x] = min(d[y * w + x], get(x - 1, y) + a, get(x, y - 1) + a, get(x - 1, y - 1) + b, get(x + 1, y - 1) + b)
         } }
@@ -88,6 +91,58 @@ public struct Mask {
         } }
         return d
     }
+
+    public func inverted() -> Mask {
+        var m = self
+        for i in 0..<px.count { m.px[i] = px[i] >= 128 ? 0 : 255 }
+        return m
+    }
+
+    /// Grow "on" by r px (shape of the growth set by the metric).
+    public func dilated(_ r: Int, _ metric: Metric) -> Mask {
+        guard r > 0 else { return self }
+        // distance from each "off" pixel to the nearest "on" one; beyond the canvas is not "on"
+        let d = inverted().insideDistance(metric, edgeIsOff: false)
+        var m = self
+        for i in 0..<px.count where px[i] < 128 && d[i] <= Float(r) { m.px[i] = 255 }
+        return m
+    }
+
+    /// Shrink "on" by r px.
+    public func eroded(_ r: Int, _ metric: Metric) -> Mask {
+        guard r > 0 else { return self }
+        let d = insideDistance(metric)
+        var m = self
+        for i in 0..<px.count where px[i] >= 128 && d[i] <= Float(r) { m.px[i] = 0 }
+        return m
+    }
+
+    /// Bridge every horizontal and vertical gap of at most `maxGap` px between "on" pixels.
+    public func bridged(_ maxGap: Int) -> Mask {
+        guard maxGap > 0 else { return self }
+        var m = self
+        for y in 0..<h {
+            var last = -1
+            for x in 0..<w where px[y * w + x] >= 128 {
+                if last >= 0, x - last - 1 > 0, x - last - 1 <= maxGap { for k in (last + 1)..<x { m.px[y * w + k] = 255 } }
+                last = x
+            }
+        }
+        let rows = m
+        for x in 0..<w {
+            var last = -1
+            for y in 0..<h where rows.px[y * w + x] >= 128 {
+                if last >= 0, y - last - 1 > 0, y - last - 1 <= maxGap { for k in (last + 1)..<y { m.px[k * w + x] = 255 } }
+                last = y
+            }
+        }
+        return m
+    }
+
+    /// Fill notches/gaps narrower than ~2r.
+    public func closed(_ r: Int, _ metric: Metric) -> Mask { dilated(r, metric).eroded(r, metric) }
+    /// Cut convex corners (diamond metric → 45° slopes).
+    public func opened(_ r: Int, _ metric: Metric) -> Mask { eroded(r, metric).dilated(r, metric) }
 
     public var bbox: (minX: Int, minY: Int, maxX: Int, maxY: Int)? {
         var r: (Int, Int, Int, Int)?

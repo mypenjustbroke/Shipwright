@@ -88,7 +88,8 @@ public enum HullGenerator {
         let look = params.look
         let pal = StylePalette.of(params.style).applying(look)
         let T = tileSize
-        let padL = 170, padR = 190, padT = 130, padB = 130
+        let grow = max(0, min(150, look.fillGaps))
+        let padL = 170 + grow, padR = 190 + grow, padT = 130 + grow, padB = 130 + grow
         let gx0 = gb.minX * T, gy0 = gb.minY * T
         let W = (gb.maxX - gb.minX) * T + padL + padR
         let H = (gb.maxY - gb.minY) * T + padT + padB
@@ -99,14 +100,27 @@ public enum HullGenerator {
         for r in ship.rooms { for v in [r.x, r.y, r.w, r.h] { seed = (seed ^ UInt64(bitPattern: Int64(v))) &* 1099511628211 } }
         var rng = SeededRNG(seed: seed)
 
-        // ---- body silhouette: rooms + margin, smoothed
-        var raw = Mask(w: W, h: H)
-        let m = pal.margin
+        // ---- body silhouette: rooms + margin, shaped by the chosen contour
+        var raw = Mask(w: W, h: H), roomsMask = Mask(w: W, h: H)
+        let m = max(8, min(36, look.margin ?? pal.margin))
         for r in ship.rooms {
             raw.fillRect(cx(r.x * T) - m, cy(r.y * T) - m, cx((r.x + r.w) * T) + m, cy((r.y + r.h) * T) + m)
+            roomsMask.fillRect(cx(r.x * T) - 3, cy(r.y * T) - 3, cx((r.x + r.w) * T) + 3, cy((r.y + r.h) * T) + 3)
         }
-        let field = raw.blurred(6)
-        let body = field.thresholded(110)
+        let fill = grow
+        let slope = max(0, min(2 * m - 4, look.slope))   // never cut into the rooms
+        var body: Mask
+        let plated = raw.bridged(fill * 2)          // plate over notches/gaps up to 2×fill wide
+        switch look.contour {
+        case .rounded:
+            body = plated.blurred(6).thresholded(110)
+        case .sloped:
+            body = plated.closed(slope, .diamond).opened(slope, .diamond)
+        case .blocky:
+            body = plated
+        }
+        body = body.union(roomsMask)   // guarantee every room tile sits on hull
+        let field = body.blurred(2)
         guard let bb = body.bbox else { return nil }
         let bodyLen = Double(bb.maxX - bb.minX)
 
@@ -252,9 +266,9 @@ public enum HullGenerator {
                 case .none, .styleDefault: stripe = false
                 case .solid: stripe = inBand
                 case .double: stripe = (dd > band - 5.5 && dd < band - 4) || (dd > band - 2.5 && dd < band - 1)
-                case .dashed: stripe = inBand && (x / 14) % 2 == 0
-                case .chevron: stripe = inBand && ((x + (y % 12)) / 10) % 3 != 0
-                case .segmented: stripe = inBand && (x / 40) % 3 != 2
+                case .dashed: stripe = inBand && ((x + ox) / 14) % 2 == 0
+                case .chevron: stripe = inBand && (((x + ox) + ((y + oy) % 12)) / 10) % 3 != 0
+                case .segmented: stripe = inBand && ((x + ox) / 40) % 3 != 2
                 }
                 if stripe { canvas.set(x, y, pal.accent); continue }
                 if look.panelLines != .none, dd < band - 4 {
@@ -269,7 +283,7 @@ public enum HullGenerator {
         if look.greebles != .none {
             let step = look.greebles == .heavy ? 9 : 17
             for y in 0..<H {
-                for x in stride(from: (y * 7) % step, to: W, by: step) {
+                for x in stride(from: ((y + oy) * 7 - ox) % step + (((y + oy) * 7 - ox) % step < 0 ? step : 0), to: W, by: step) {
                     let d = dist[y * W + x]
                     if d > outlineW + 3.5 && d < outlineW + 4.5 { canvas.set(x, y, pal.dark.mix(RGB(0, 0, 0), 0.25)) }
                 }
@@ -310,10 +324,11 @@ public enum HullGenerator {
             canvas.unclip()
         }
         // outline just outside the body where it isn't covered by parts
-        let outerT: UInt8 = look.outline >= 3 ? 50 : look.outline == 1 ? 95 : 70
-        for y in 0..<H { for x in 0..<W where !body.on(x, y) && field.at(x, y) >= outerT && !parts.on(x, y) {
+        let ring = body.dilated(max(1, look.outline - 1), look.contour == .blocky ? .square : look.contour == .sloped ? .diamond : .round)
+        for y in 0..<H { for x in 0..<W where !body.on(x, y) && ring.on(x, y) && !parts.on(x, y) {
             canvas.set(x, y, pal.outline)
         } }
+        _ = field
 
         // ---- canopy
         if params.nose != 2 {

@@ -6,6 +6,9 @@ struct InspectorView: View {
     @EnvironmentObject var app: AppModel
     @Binding var ship: Ship
     let preview: Preview?
+    @Binding var pendingShape: Set<Tile>
+    let createShape: () -> Void
+    let tool: Tool
     @Binding var selection: Selection
     @Binding var tab: InspectorTab
     let export: () -> Void
@@ -24,7 +27,7 @@ struct InspectorView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     switch tab {
                     case .ship: ShipPane(ship: $ship)
-                    case .rooms: SystemsPane(ship: $ship, selection: $selection)
+                    case .rooms: SystemsPane(ship: $ship, selection: $selection, pendingShape: $pendingShape, createShape: createShape, tool: tool)
                     case .loadout: LoadoutPane(ship: $ship, preview: preview)
                     case .hull: HullPane(ship: $ship, selection: $selection)
                     case .customize: CustomizationPane(ship: $ship)
@@ -94,8 +97,22 @@ struct SystemsPane: View {
     @EnvironmentObject var app: AppModel
     @Binding var ship: Ship
     @Binding var selection: Selection
+    @Binding var pendingShape: Set<Tile>
+    let createShape: () -> Void
+    let tool: Tool
 
     var body: some View {
+        if tool == .shape || !pendingShape.isEmpty {
+            Section {
+                Text(pendingShape.isEmpty ? "Drag across the grid to paint the room's tiles." : "\(pendingShape.count) tiles painted → \(ShapedRooms.decompose(pendingShape).count) FTL room piece(s).")
+                HStack {
+                    Button("Create Room") { createShape() }.buttonStyle(.borderedProminent).disabled(pendingShape.isEmpty)
+                    Button("Clear") { pendingShape = [] }.disabled(pendingShape.isEmpty)
+                }
+                Text("FTL only supports rectangular rooms, so a shaped room is saved as rectangles joined by doors. Shipwright keeps them together as one room here; in game you'll see thin walls with doors between the pieces.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { header("Shaped room") }
+        }
         if case .room(let id) = selection, let room = ship.room(id: id) {
             roomEditor(room)
         } else if case .door(let id) = selection, let d = ship.doors.first(where: { $0.id == id }) {
@@ -128,12 +145,21 @@ struct SystemsPane: View {
     @ViewBuilder
     private func roomEditor(_ room: Room) -> some View {
         let idx = ship.rooms.firstIndex { $0.id == room.id } ?? 0
-        let current = ship.systems(inRoom: room.id)
+        let members = room.groupID.map { ship.groupMembers($0) } ?? [room]
+        // systems live in one FTL room: use the piece that already has one, else the largest
+        let target = members.first { !ship.systems(inRoom: $0.id).isEmpty } ?? members.max { $0.w * $0.h < $1.w * $1.h }!
+        let current = ship.systems(inRoom: target.id)
         Section {
-            Text("\(room.w)×\(room.h) tiles at (\(room.x), \(room.y)) — room #\(idx)").foregroundStyle(.secondary)
+            if let g = room.groupID {
+                Text("Shaped room: \(members.count) pieces, \(ship.tiles(ofRoom: room.id).count) tiles. In FTL these are \(members.count) rooms joined by doors; the system goes in the \(target.w)×\(target.h) piece.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Button("Ungroup into Separate Rooms") { ship.ungroup(g) }
+            } else {
+                Text("\(room.w)×\(room.h) tiles at (\(room.x), \(room.y)) — room #\(idx)").foregroundStyle(.secondary)
+            }
             Picker("System", selection: Binding<SystemKind?>(
                 get: { current.first { $0.kind != .clonebay }?.kind ?? current.first?.kind },
-                set: { ship.assign($0, toRoom: room.id, catalog: app.catalog) })) {
+                set: { ship.assign($0, toRoom: target.id, catalog: app.catalog) })) {
                 Text("Empty").tag(SystemKind?.none)
                 ForEach(SystemKind.allCases.filter { $0 != .clonebay }) { Label($0.displayName, systemImage: $0.symbol).tag(SystemKind?.some($0)) }
             }
@@ -141,15 +167,15 @@ struct SystemsPane: View {
                 Toggle("Clone Bay can be bought instead", isOn: Binding(
                     get: { current.contains { $0.kind == .clonebay } },
                     set: { on in
-                        if on { ship.assign(.clonebay, toRoom: room.id, catalog: app.catalog) }
+                        if on { ship.assign(.clonebay, toRoom: target.id, catalog: app.catalog) }
                         else { ship.systems.removeAll { $0.kind == .clonebay } }
                     }))
             }
-            Button("Delete Room", role: .destructive) { ship.deleteRoom(id: room.id); selection = .none }
+            Button("Delete Room", role: .destructive) { ship.deleteRoomOrGroup(id: room.id); selection = .none }
         } header: { header("Room") }
 
         ForEach(current) { sys in
-            systemEditor(sys, room: room)
+            systemEditor(sys, room: target)
         }
     }
 

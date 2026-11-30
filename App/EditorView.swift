@@ -3,12 +3,13 @@ import UniformTypeIdentifiers
 import ShipwrightCore
 
 enum Tool: String, CaseIterable, Identifiable {
-    case select, room, door, mount, art
+    case select, room, shape, door, mount, art
     var id: String { rawValue }
     var label: String {
         switch self {
         case .select: return "Select"
         case .room: return "Rooms"
+        case .shape: return "Shape"
         case .door: return "Doors"
         case .mount: return "Mounts"
         case .art: return "Move Art"
@@ -18,6 +19,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .select: return "cursorarrow"
         case .room: return "square.dashed"
+        case .shape: return "scribble.variable"
         case .door: return "door.left.hand.open"
         case .mount: return "scope"
         case .art: return "hand.draw"
@@ -27,6 +29,7 @@ enum Tool: String, CaseIterable, Identifiable {
         switch self {
         case .select: return "Click to select rooms, doors and mounts. Drag rooms to move them; drag a room's corner to resize."
         case .room: return "Drag on empty grid to draw a room. Drag an existing room to move it."
+        case .shape: return "Paint tiles to sketch any room shape (drag over painted tiles or ⌥-drag to erase). Press Return or “Create Room”."
         case .door: return "Click a wall between two rooms (or a room and space) to add/remove a door or airlock."
         case .mount: return "Click to add a weapon mount; drag to move one."
         case .art: return "Drag to position your imported hull image under the rooms."
@@ -74,6 +77,7 @@ struct EditorView: View {
     @State private var showGrid = true
     @State private var showShield = true
     @State private var recenter = 0
+    @State private var pendingShape: Set<Tile> = []
 
     struct AlertInfo: Identifiable { let id = UUID(); let title: String; let message: String }
 
@@ -90,7 +94,7 @@ struct EditorView: View {
             VStack(spacing: 0) {
                 CanvasView(ship: ship, preview: preview, tool: tool, selection: $selection, zoom: zoom,
                            showGrid: showGrid, showShield: showShield, catalog: app.catalog,
-                           draft: $draft, commit: commit, recenterToken: recenter)
+                           draft: $draft, commit: commit, recenterToken: recenter, pendingShape: $pendingShape)
                 Divider()
                 HStack {
                     Image(systemName: tool.icon)
@@ -104,6 +108,7 @@ struct EditorView: View {
             .frame(minWidth: 620)
 
             InspectorView(ship: Binding(get: { document.ship }, set: { document.ship = $0 }), preview: preview,
+                          pendingShape: $pendingShape, createShape: createShape, tool: tool,
                           selection: $selection, tab: $tab, export: exportFile, exportToMods: exportToMods)
                 .frame(minWidth: 330, idealWidth: 360, maxWidth: 460)
         }
@@ -131,6 +136,10 @@ struct EditorView: View {
         }
         .focusedSceneValue(\.exportActions, ExportActions(exportFile: exportFile, exportToMods: exportToMods))
         .onDeleteCommand(perform: deleteSelection)
+        .onKeyPress(.return) {
+            guard tool == .shape, !pendingShape.isEmpty else { return .ignored }
+            createShape(); return .handled
+        }
         .task(id: PreviewKey(rooms: ship.rooms, mounts: ship.mounts, weapons: ship.weapons, art: ship.art, catalogLoaded: app.catalog != nil)) {
             let snapshot = ship
             let catalog = app.catalog
@@ -142,7 +151,7 @@ struct EditorView: View {
             }.value
             if !Task.isCancelled { preview = p }
         }
-        .onChange(of: tool) { _, t in if t == .door || t == .room { tab = .rooms } }
+        .onChange(of: tool) { _, t in if t == .door || t == .room || t == .shape { tab = .rooms } }
         .onChange(of: selection) { _, s in
             if case .room = s { tab = .rooms } else if case .mount = s { tab = .hull }
         }
@@ -157,6 +166,19 @@ struct EditorView: View {
         return Tool.allCases.filter { $0 != .art }
     }
 
+    func createShape() {
+        var s = document.ship
+        do {
+            let id = try s.makeShapedRoom(pendingShape)
+            document.ship = s
+            pendingShape = []
+            selection = .room(id)
+            tab = .rooms
+        } catch {
+            alert = AlertInfo(title: "Can't make that room", message: "\(error)")
+        }
+    }
+
     private func commit(_ s: Ship) {
         draft = nil
         if s != document.ship { document.ship = s }
@@ -165,7 +187,7 @@ struct EditorView: View {
     private func deleteSelection() {
         var s = document.ship
         switch selection {
-        case .room(let id): s.deleteRoom(id: id)
+        case .room(let id): s.deleteRoomOrGroup(id: id)
         case .door(let id): s.doors.removeAll { $0.id == id }
         case .mount(let id): s.mounts.removeAll { $0.id == id }
         case .none: return
