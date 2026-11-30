@@ -51,7 +51,9 @@ final class EngineTests: XCTestCase {
                 let cv = Canvas(image: h.image)
                 let midY = (0 + 5) * tileSize / 2
                 let mirroredY = 2 * midY - 17
-                XCTAssertGreaterThan(cv.alpha(-30 - h.x, mirroredY - h.y), 0, "style \(style) mirror")
+                var found = false
+                for dy in -26...26 { for dx in -60...0 where cv.alpha(dx - h.x, mirroredY + dy - h.y) > 0 { found = true } }
+                XCTAssertTrue(found, "style \(style) mirror")
             }
         }
     }

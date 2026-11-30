@@ -28,6 +28,8 @@ public final class GameCatalog: @unchecked Sendable {
     public let archive: PkgArchive
     public private(set) var texts: [String: String] = [:]
     public private(set) var weapons: [CatalogItem] = []
+    /// Drone ammunition and other projectiles that live in the weapon list but aren't ship weapons.
+    public private(set) var projectiles: Set<String> = []
     public private(set) var drones: [CatalogItem] = []
     public private(set) var augments: [CatalogItem] = []
     public private(set) var crewSpecies: [String] = []
@@ -122,6 +124,10 @@ public final class GameCatalog: @unchecked Sendable {
                 let type = e.childText("type") ?? ""
                 let missiles = e.childInt("missiles") ?? 0
                 if let art = e.childText("weaponArt") { weaponArtName[n] = art }
+                // drone ammo (DRONE_LASER, ANTI_DRONE_ION, …) has no power cost: it's a projectile, not a weapon
+                if n.hasPrefix("DRONE_") || n.hasPrefix("ANTI_DRONE_") || e.child("power") == nil {
+                    projectiles.insert(n); weaponArtName[n] = e.childText("weaponArt"); continue
+                }
                 let enemyOnly = n.hasPrefix("ARTILLERY_") || n.contains("BOSS") || e.attr("NOLOC") == "1"
                 weaponMap[n] = CatalogItem(name: n, title: title, power: e.childInt("power") ?? 0,
                                            detail: type + (missiles > 0 ? " · uses missiles" : ""), enemyOnly: enemyOnly)

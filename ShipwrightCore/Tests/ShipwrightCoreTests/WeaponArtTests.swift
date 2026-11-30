@@ -99,3 +99,17 @@ final class WeaponAnimationStripTests: XCTestCase {
         try PNG.encode(cv.image()).write(to: URL(fileURLWithPath: dir).appendingPathComponent("anim_strip.png"))
     }
 }
+
+final class HiddenWeaponTests: XCTestCase {
+    func testDetectsAWeaponBuriedUnderTheHull() throws {
+        let c = try Fixture.requireCatalog()
+        var s = sampleShip(); s.weapons = ["MISSILES_2_PLAYER"]
+        s.mounts = [WeaponMount(x: 120, y: 35, rotate: true, mirror: true, slide: .up)]   // middle of the hull
+        let art = try XCTUnwrap(c.weaponArt(forWeapon: "MISSILES_2_PLAYER"))
+        let h = try XCTUnwrap(ArtRenderer.preview(s, catalog: c))
+        XCTAssertGreaterThan(WeaponPreview.hiddenFraction(art, mount: s.mounts[0], hull: h.hull, hullX: h.x, hullY: h.y), 0.8)
+        s.autoPlaceMounts(.sides)
+        let h2 = try XCTUnwrap(ArtRenderer.preview(s, catalog: c))
+        XCTAssertLessThan(WeaponPreview.hiddenFraction(art, mount: s.mounts[0], hull: h2.hull, hullX: h2.x, hullY: h2.y), 0.5)
+    }
+}

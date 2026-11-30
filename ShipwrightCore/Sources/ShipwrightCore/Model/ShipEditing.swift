@@ -79,11 +79,11 @@ public extension Ship {
         switch layout {
         case .sides:
             let perSide = (n + 1) / 2
-            for i in 0..<n { let f = spread(i / 2, perSide, 0.4, 0.85); result.append(i % 2 == 0 ? top(f) : bottom(f)) }
+            for i in 0..<n { let f = spread(i / 2, perSide, 0.55, 0.9); result.append(i % 2 == 0 ? top(f) : bottom(f)) }   // fins cover ~12–46%
         case .dorsal:
-            for i in 0..<n { result.append(top(spread(i, n, 0.3, 0.85))) }
+            for i in 0..<n { result.append(top(spread(i, n, 0.52, 0.92))) }
         case .ventral:
-            for i in 0..<n { result.append(bottom(spread(i, n, 0.3, 0.85))) }
+            for i in 0..<n { result.append(bottom(spread(i, n, 0.52, 0.92))) }
         case .wings:
             // out on the fin tips near the tail, stacked outward
             for i in 0..<n {

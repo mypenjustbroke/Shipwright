@@ -126,7 +126,8 @@ public enum Validator {
                 }
             }
             for w in ship.weapons where c.weapon(w) == nil {
-                err("Unknown weapon \(w).")
+                if c.projectiles.contains(w) { err("\(w) is a drone's projectile, not a weapon — it can't go in a weapon slot.") }
+                else { err("Unknown weapon \(w).") }
             }
             let usesMissiles = ship.weapons.contains { w in c.weapon(w)?.detail.contains("missiles") == true }
             if usesMissiles && ship.missiles == 0 { warn("A starting weapon uses missiles but the ship has none.") }

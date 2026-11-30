@@ -16,6 +16,22 @@ public enum WeaponPreview {
         }
     }
 
+    /// Share (0…1) of the weapon's visible pixels covered by the hull when fully extended.
+    /// FTL draws weapons under the hull, so a high value means the gun is effectively invisible.
+    public static func hiddenFraction(_ art: WeaponArt, mount: WeaponMount, hull: CGImage, hullX: Int, hullY: Int,
+                                      slideDistance: Int = defaultSlideDistance) -> Double {
+        let r = weaponRect(art, mount: mount, extended: true, slideDistance: slideDistance)
+        let w = Canvas(image: art.transformed(for: mount, charged: true))
+        let h = Canvas(image: hull)
+        var shown = 0, covered = 0
+        for y in 0..<w.h { for x in 0..<w.w where w.alpha(x, y) > 40 {
+            shown += 1
+            let hx = Int(r.minX) + x - hullX, hy = Int(r.minY) + y - hullY
+            if h.alpha(hx, hy) > 200 { covered += 1 }
+        } }
+        return shown == 0 ? 0 : Double(covered) / Double(shown)
+    }
+
     /// Where the weapon is drawn for a state (grid space).
     public static func weaponRect(_ art: WeaponArt, mount: WeaponMount, extended: Bool, slideDistance: Int) -> CGRect {
         let r = art.placement(for: mount).rect

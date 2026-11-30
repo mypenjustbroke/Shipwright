@@ -281,6 +281,7 @@ public struct HullLook: Codable, Hashable, Sendable {
     public var outline: Int = 2              // 1…3 px
     public var contour: HullContour = .rounded
     public var slope: Int = 18               // size of 45° slopes / corner rounding (px)
+    public var softness: Int = 8             // rounds off the corners where slopes meet straight hull (px)
     public var fillGaps: Int = 0             // plate over notches up to ~2× this (px)
     public var margin: Int?                  // hull thickness around rooms; nil = style default
     public var customEmblem: PixelEmblem?    // used when emblem == .custom
@@ -304,6 +305,7 @@ public struct HullLook: Codable, Hashable, Sendable {
         outline = try c.decodeIfPresent(Int.self, forKey: .outline) ?? d.outline
         contour = try c.decodeIfPresent(HullContour.self, forKey: .contour) ?? d.contour
         slope = try c.decodeIfPresent(Int.self, forKey: .slope) ?? d.slope
+        softness = try c.decodeIfPresent(Int.self, forKey: .softness) ?? d.softness
         fillGaps = try c.decodeIfPresent(Int.self, forKey: .fillGaps) ?? d.fillGaps
         margin = try c.decodeIfPresent(Int.self, forKey: .margin)
         customEmblem = try c.decodeIfPresent(PixelEmblem.self, forKey: .customEmblem)

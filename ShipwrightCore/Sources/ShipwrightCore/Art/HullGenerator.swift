@@ -121,6 +121,12 @@ public enum HullGenerator {
         case .blocky:
             body = plated
         }
+        // soften: round off the hard corners where slopes meet the straight hull, so bevels read as
+        // natural curves instead of sharp facets (blur + threshold keeps the area, rounds every kink)
+        if look.contour != .rounded, look.softness > 0 {
+            let r = max(1, min(20, look.softness))
+            body = body.blurred(r / 2 + 1).thresholded(128)
+        }
         body = body.union(roomsMask)   // guarantee every room tile sits on hull
         let field = body.blurred(2)
         guard let bb = body.bbox else { return nil }
@@ -417,73 +423,140 @@ public enum HullGenerator {
         let tx = backX + 16
         var nozzles: [(x: Double, y: Double, r: Double)] = []   // rear nozzle mouths, for plumes
         var bounds = CGRect.zero
-        switch style {
-        case 0: // triple nozzles
-            let r = CGRect(x: tx - 58, y: cy - hh * 0.95, width: 74, height: hh * 1.9)
-            bounds = r
-            c.fillRounded(r, radius: 8, pal.dark.cg, stroke: ol, width: lw)
-            for k in 0..<3 {
-                let ny = cy + (Double(k) - 1) * hh * 0.6, rr = min(14, hh * 0.26)
-                c.fillEllipse(CGRect(x: tx - 66, y: ny - rr, width: 22, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
-                throat(CGRect(x: tx - 64, y: ny - rr * 0.7, width: 12, height: rr * 1.4), outline: false)
-                nozzles.append((tx - 66, ny, rr))
+        let heat = pal.dark.mix(RGB(70, 62, 120), 0.35)          // heat-blued metal near the nozzle
+        let heat2 = pal.dark.mix(RGB(150, 90, 60), 0.3)           // scorched band
+
+        /// A shaded metal block: lit top band, mid, shadowed bottom, outline, optional rivets.
+        func plate(_ r: CGRect, radius: CGFloat, base: RGB, rivets: Bool = true) {
+            c.fillRounded(r, radius: radius, base.cg, stroke: ol, width: lw)
+            c.saveGState()
+            c.addPath(CGPath(roundedRect: r.insetBy(dx: lw, dy: lw), cornerWidth: max(0, radius - lw), cornerHeight: max(0, radius - lw), transform: nil))
+            c.clip()
+            c.setFillColor(base.mix(RGB(255, 255, 255), 0.28).cg)
+            c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: max(2, r.height * 0.22)))
+            c.setFillColor(base.mix(RGB(0, 0, 0), 0.3).cg)
+            c.fill(CGRect(x: r.minX, y: r.maxY - max(2, r.height * 0.24), width: r.width, height: max(2, r.height * 0.24)))
+            c.restoreGState()
+            if rivets && r.width > 16 && r.height > 12 {
+                c.setFillColor(base.mix(RGB(0, 0, 0), 0.45).cg)
+                var x = r.minX + 5
+                while x < r.maxX - 4 {
+                    c.fill(CGRect(x: x.rounded(), y: (r.minY + 3).rounded(), width: 1, height: 1))
+                    c.fill(CGRect(x: x.rounded(), y: (r.maxY - 4).rounded(), width: 1, height: 1))
+                    x += 7
+                }
             }
-        case 1: // twin nacelles
+        }
+        /// Vertical ring band (a seam or coil) across a horizontal cylinder.
+        func ring(_ x: Double, _ r: CGRect, _ col: RGB, width: CGFloat = 3) {
+            c.fillRounded(CGRect(x: x, y: r.minY - 1, width: width, height: r.height + 2), radius: 1, col.cg, stroke: ol, width: 1)
+        }
+        /// A flared bell nozzle opening backwards (left) from x0, with ribs and heat tint.
+        func bell(_ x0: Double, _ cy: Double, inner: Double, outer: Double, len: Double) {
+            let pts = [P(x0, cy - inner), P(x0 - len, cy - outer), P(x0 - len, cy + outer), P(x0, cy + inner)]
+            c.fillPolygon(pts, heat.cg, stroke: ol, width: lw)
+            c.saveGState(); c.beginPath(); c.addLines(between: pts); c.closePath(); c.clip()
+            c.setFillColor(heat.mix(RGB(255, 255, 255), 0.18).cg)
+            c.fill(CGRect(x: x0 - len, y: cy - outer, width: len, height: outer * 0.45))
+            for k in 1...3 {   // ribs
+                let x = x0 - len * Double(k) / 4
+                c.setFillColor(heat.mix(RGB(0, 0, 0), 0.35).cg)
+                c.fill(CGRect(x: x.rounded(), y: cy - outer, width: 1, height: outer * 2))
+            }
+            c.restoreGState()
+        }
+
+        switch style {
+        case 0: // triple nozzles in a bolted housing with side vents
+            let r = CGRect(x: tx - 50, y: cy - hh * 0.95, width: 66, height: hh * 1.9)
+            plate(r, radius: 6, base: pal.dark)
+            for k in 0..<3 {   // vent slats on the housing
+                let vy = r.minY + 6 + Double(k) * 4
+                c.setFillColor(pal.dark.mix(RGB(0, 0, 0), 0.5).cg)
+                c.fill(CGRect(x: r.maxX - 18, y: vy, width: 12, height: 2))
+            }
+            for k in 0..<3 {
+                let ny = cy + (Double(k) - 1) * hh * 0.6, rr = min(14, hh * 0.27)
+                bell(r.minX + 2, ny, inner: rr * 0.7, outer: rr, len: 14)
+                ring(r.minX - 2, CGRect(x: 0, y: ny - rr * 0.75, width: 0, height: rr * 1.5), heat2, width: 3)
+                throat(CGRect(x: r.minX - 17, y: ny - rr * 0.8, width: 8, height: rr * 1.6), outline: false)
+                nozzles.append((r.minX - 16, ny, rr * 0.85))
+            }
+            bounds = r.union(CGRect(x: r.minX - 18, y: r.minY, width: 18, height: r.height))
+        case 1: // twin nacelles: intake, banded cylinder, heat-blued tail, flared nozzle, pylon
             for side in [-1.0, 1.0] {
                 let ny = cy + side * hh * 0.85
-                let r = CGRect(x: tx - 80, y: ny - 16, width: 150, height: 32)
+                let r = CGRect(x: tx - 74, y: ny - 15, width: 140, height: 30)
+                c.fillRounded(CGRect(x: r.midX - 6, y: min(ny, cy) , width: 12, height: abs(ny - cy)), radius: 2, pal.dark.cg, stroke: ol, width: 1)   // pylon
+                plate(r, radius: 13, base: pal.mid)
+                c.fillRounded(CGRect(x: r.maxX - 10, y: ny - 9, width: 8, height: 18), radius: 3, pal.dark.mix(RGB(0, 0, 0), 0.5).cg)  // intake
+                for x in [r.minX + 26, r.minX + 50, r.minX + 90] { ring(x, r, pal.dark) }
+                c.setFillColor(heat.cg); c.fill(CGRect(x: r.minX + 4, y: ny - 12, width: 20, height: 24))   // heat-blued tail
+                bell(r.minX + 4, ny, inner: 9, outer: 13, len: 12)
+                throat(CGRect(x: r.minX - 13, y: ny - 10, width: 8, height: 20), outline: false)
                 bounds = bounds == .zero ? r : bounds.union(r)
-                c.fillRounded(r, radius: 14, pal.mid.cg, stroke: ol, width: lw)
-                c.strokeLine([P(tx - 40, ny - 9), P(tx + 50, ny - 9)], pal.light.cg, width: 2)
-                throat(CGRect(x: tx - 87, y: ny - 10, width: 12, height: 20))
-                if look.greebles == .heavy {
-                    for k in 0..<3 { c.fillRounded(CGRect(x: tx - 30 + Double(k) * 22, y: ny + 3, width: 14, height: 5), radius: 1, pal.dark.cg) }
-                }
-                nozzles.append((tx - 86, ny, 9))
+                nozzles.append((r.minX - 12, ny, 10))
             }
-        case 2: // ring drive
+        case 2: // ring drive: torus with spokes around a glowing core
             let ry = max(24, hh * 1.05)
             let r = CGRect(x: tx - 62, y: cy - ry, width: 50, height: ry * 2)
             bounds = r
+            c.fillRounded(CGRect(x: tx - 40, y: cy - 11, width: 62, height: 22), radius: 4, pal.mid.cg, stroke: ol, width: lw)  // spindle
+            c.setFillColor(pal.light.cg); c.fill(CGRect(x: tx - 36, y: cy - 9, width: 54, height: 3))
             c.fillEllipse(r, pal.dark.cg, stroke: ol, width: lw)
-            throat(r.insetBy(dx: 10, dy: 12))
-            c.fillRounded(CGRect(x: tx - 40, y: cy - 10, width: 60, height: 20), radius: 4, pal.mid.cg, stroke: ol, width: lw)
-            nozzles.append((tx - 62, cy, ry * 0.6))
-        case 3: // single bell thruster
+            c.fillEllipse(r.insetBy(dx: 3, dy: 3), pal.mid.cg)
+            c.fillEllipse(CGRect(x: r.minX + 3, y: r.minY + 3, width: r.width - 6, height: (r.height - 6) * 0.5), pal.light.mix(pal.mid, 0.4).cg)
+            let core = r.insetBy(dx: 10, dy: 12)
+            throat(core)
+            for a in stride(from: 0.0, to: 360.0, by: 90.0) {   // spokes
+                let rad = a * .pi / 180
+                c.strokeLine([P(core.midX + cos(rad) * core.width * 0.5, core.midY + sin(rad) * core.height * 0.5),
+                              P(r.midX + cos(rad) * r.width * 0.47, r.midY + sin(rad) * r.height * 0.47)], ol, width: 2)
+            }
+            nozzles.append((r.minX, cy, ry * 0.6))
+        case 3: // bell thruster: bolted housing, gimbal ring, big ribbed bell
             let h = hh * 0.85
-            let housing = CGRect(x: tx - 24, y: cy - h * 0.7, width: 44, height: h * 1.4)
-            c.fillRounded(housing, radius: 4, pal.mid.cg, stroke: ol, width: lw)
-            c.strokeLine([P(housing.minX + 4, housing.minY + 4), P(housing.maxX - 4, housing.minY + 4)], pal.light.cg, width: 2)
-            let bell = [P(tx - 24, cy - h * 0.5), P(tx - 58, cy - h * 0.95), P(tx - 58, cy + h * 0.95), P(tx - 24, cy + h * 0.5)]
-            c.fillPolygon(bell, pal.dark.cg, stroke: ol, width: lw)
-            for k in 1...2 { let x = tx - 24 - Double(k) * 11; c.strokeLine([P(x, cy - h * (0.5 + 0.15 * Double(k))), P(x, cy + h * (0.5 + 0.15 * Double(k)))], pal.mid.cg, width: 1) }
-            throat(CGRect(x: tx - 63, y: cy - h * 0.88, width: 12, height: h * 1.76))
-            bounds = housing.union(CGRect(x: tx - 62, y: cy - h * 0.95, width: 40, height: h * 1.9))
-            nozzles.append((tx - 62, cy, h * 0.8))
-        case 4: // ion drive: long cylinder with glowing rings
+            let housing = CGRect(x: tx - 26, y: cy - h * 0.7, width: 46, height: h * 1.4)
+            plate(housing, radius: 4, base: pal.mid)
+            c.setFillColor(pal.dark.cg); c.fill(CGRect(x: housing.minX + 14, y: housing.minY + 2, width: 1, height: housing.height - 4))
+            ring(tx - 30, CGRect(x: 0, y: cy - h * 0.55, width: 0, height: h * 1.1), heat2, width: 4)   // gimbal ring
+            bell(tx - 30, cy, inner: h * 0.5, outer: h * 0.95, len: 30)
+            throat(CGRect(x: tx - 66, y: cy - h * 0.88, width: 10, height: h * 1.76))
+            bounds = housing.union(CGRect(x: tx - 66, y: cy - h * 0.95, width: 40, height: h * 1.9))
+            nozzles.append((tx - 64, cy, h * 0.8))
+        case 4: // ion drive: long cylinder with glowing coil rings on brackets and a grilled end cap
             let h = max(10, hh * 0.6)
             let r = CGRect(x: tx - 96, y: cy - h, width: 120, height: h * 2)
             bounds = r
-            c.fillRounded(r, radius: h * 0.6, pal.mid.cg, stroke: ol, width: lw)
-            c.strokeLine([P(r.minX + 8, cy - h * 0.55), P(r.maxX - 8, cy - h * 0.55)], pal.light.cg, width: 2)
+            plate(r, radius: h * 0.6, base: pal.mid)
             for k in 0..<3 {
                 let x = r.minX + 22 + Double(k) * 26
-                c.fillRounded(CGRect(x: x, y: cy - h - 2, width: 6, height: h * 2 + 4), radius: 2, pal.dark.cg, stroke: ol, width: 1)
-                c.fillRounded(CGRect(x: x + 2, y: cy - h + 2, width: 2, height: h * 2 - 4), radius: 1, pal.glow.cg)
+                c.fillRounded(CGRect(x: x - 2, y: cy - h - 3, width: 10, height: h * 2 + 6), radius: 2, pal.dark.cg, stroke: ol, width: 1)  // bracket
+                c.fillRounded(CGRect(x: x + 2, y: cy - h + 1, width: 2, height: h * 2 - 2), radius: 1, pal.glow.cg)                         // coil glow
+                c.setFillColor(pal.glow.mix(RGB(255, 255, 255), 0.6).cg); c.fill(CGRect(x: x + 2, y: cy - h * 0.4, width: 2, height: h * 0.5))
             }
-            throat(CGRect(x: r.minX - 5, y: cy - h * 0.82, width: 12, height: h * 1.64))
-            nozzles.append((r.minX - 4, cy, h * 0.75))
-        default: // quad cluster
-            let r = CGRect(x: tx - 50, y: cy - hh * 0.9, width: 66, height: hh * 1.8)
+            c.fillRounded(CGRect(x: r.minX - 6, y: cy - h * 0.95, width: 10, height: h * 1.9), radius: 3, pal.dark.cg, stroke: ol, width: lw)  // end cap
+            for k in 0..<3 { c.setFillColor(pal.dark.mix(RGB(0, 0, 0), 0.5).cg); c.fill(CGRect(x: r.minX - 4, y: cy - h * 0.6 + Double(k) * h * 0.5, width: 6, height: 1)) }
+            throat(CGRect(x: r.minX - 12, y: cy - h * 0.7, width: 9, height: h * 1.4), outline: false)
+            nozzles.append((r.minX - 11, cy, h * 0.7))
+        default: // quad cluster: armoured block with four gimballed bells and a cross brace
+            let r = CGRect(x: tx - 44, y: cy - hh * 0.9, width: 60, height: hh * 1.8)
             bounds = r
-            c.fillRounded(r, radius: 6, pal.dark.cg, stroke: ol, width: lw)
+            plate(r, radius: 5, base: pal.dark)
+            c.setFillColor(pal.dark.mix(RGB(0, 0, 0), 0.45).cg)
+            c.fill(CGRect(x: r.minX + 4, y: cy - 1, width: r.width - 8, height: 2))                 // cross brace
+            c.fill(CGRect(x: r.midX - 1, y: r.minY + 4, width: 2, height: r.height - 8))
             let rr = min(11, hh * 0.32)
             for row in [-1.0, 1.0] { for col in [0.0, 1.0] {
-                let nx = tx - 58 + col * 10, ny = cy + row * hh * 0.45
-                c.fillEllipse(CGRect(x: nx, y: ny - rr, width: 18, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
-                throat(CGRect(x: nx + 1, y: ny - rr * 0.62, width: 10, height: rr * 1.24), outline: false)
-                if col == 0 { nozzles.append((nx, ny, rr)) }
+                let ny = cy + row * hh * 0.45
+                let bx = r.minX + 2 - col * 4
+                if col == 0 {
+                    bell(bx, ny, inner: rr * 0.6, outer: rr * 0.95, len: 11)
+                    throat(CGRect(x: bx - 16, y: ny - rr * 0.75, width: 7, height: rr * 1.5), outline: false)
+                    nozzles.append((bx - 15, ny, rr * 0.8))
+                }
             } }
+            bounds = bounds.union(CGRect(x: r.minX - 16, y: r.minY, width: 16, height: r.height))
         }
         // exhaust plumes (static, baked into the hull image)
         if plume != .none {

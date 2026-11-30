@@ -62,6 +62,11 @@ struct CustomizationPane: View {
                     Text("Slope size: \(p.look.slope) px")
                 }
             }
+            if p.look.contour != .rounded {
+                Slider(value: Binding(get: { Double(p.look.softness) }, set: { var q = p; q.look.softness = Int($0); set(q) }), in: 0...20, step: 1) {
+                    Text("Corner softness: \(p.look.softness == 0 ? "sharp" : "\(p.look.softness) px")")
+                }
+            }
             Slider(value: Binding(get: { Double(p.look.fillGaps) }, set: { var q = p; q.look.fillGaps = Int($0); set(q) }), in: 0...150, step: 5) {
                 Text("Fill gaps: \(p.look.fillGaps == 0 ? "off" : "\(p.look.fillGaps * 2) px")")
             }
@@ -72,7 +77,7 @@ struct CustomizationPane: View {
                     Stepper("\(m) px", value: Binding(get: { m }, set: { var q = p; q.look.margin = $0; set(q) }), in: 8...36, step: 2)
                 }
             }
-            Text("Sloped cuts 45° bevels at every step for clean angled hulls. Fill gaps plates over notches and openings (like the hole under an arch) up to the size shown.")
+            Text("Sloped cuts bevels at every step; corner softness rounds where bevels meet the straight hull so it reads as a natural curve rather than sharp facets. Fill gaps plates over notches and openings up to the size shown.")
                 .font(.caption).foregroundStyle(.secondary)
         } header: { header("Hull shape") }
 

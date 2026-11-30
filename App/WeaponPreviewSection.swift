@@ -8,6 +8,7 @@ struct WeaponPreviewSection: View {
     let preview: Preview?
     @AppStorage("slidePreviewDistance") private var slide = WeaponPreview.defaultSlideDistance
     @State private var shots: [Int: (retracted: CGImage, extended: CGImage)] = [:]
+    @State private var hidden: [Int: Double] = [:]
     @State private var playing: Set<Int> = []
     @State private var loops: [Int: [CGImage]] = [:]
 
@@ -50,6 +51,11 @@ struct WeaponPreviewSection: View {
                             HStack(alignment: .top, spacing: 10) {
                                 shot(pair.retracted, "Retracted", "unpowered")
                                 shot(pair.extended, "Extended", slideLabel(ship.mounts[i].slide))
+                            }
+                            if let h = hidden[i], h > 0.6 {
+                                Label("\(Int(h * 100))% of this weapon stays under the hull even when powered — FTL draws weapons beneath the hull, so it'll barely show. Move mount \(i + 1) out to the hull edge (Hull tab ▸ Weapon mounts, or drag it with the Mounts tool).",
+                                      systemImage: "eye.slash")
+                                    .font(.caption).foregroundStyle(.orange)
                             }
                         } else {
                             ProgressView().controlSize(.small)
@@ -135,6 +141,16 @@ struct WeaponPreviewSection: View {
             return out
         }.value
         if !Task.isCancelled { shots = result.mapValues { (retracted: $0.0, extended: $0.1) } }
+        let hiddenResult = await Task.detached(priority: .utility) { () -> [Int: Double] in
+            var out: [Int: Double] = [:]
+            for i in snapshot.weapons.indices where i < snapshot.mounts.count {
+                if let art = catalog.weaponArt(forWeapon: snapshot.weapons[i]) {
+                    out[i] = WeaponPreview.hiddenFraction(art, mount: snapshot.mounts[i], hull: hull.image, hullX: hull.x, hullY: hull.y, slideDistance: dist)
+                }
+            }
+            return out
+        }.value
+        if !Task.isCancelled { hidden = hiddenResult }
     }
 }
 
