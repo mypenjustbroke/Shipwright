@@ -81,13 +81,19 @@ struct EditorView: View {
     @State private var showShield = true
     @State private var recenter = 0
     @State private var pendingShape: Set<Tile> = []
+    @State private var mirrorMode: MirrorMode = .off
+    @State private var mirrorAxisOverride: Int?        // doubled tiles; nil = ship centre
 
     struct AlertInfo: Identifiable { let id = UUID(); let title: String; let message: String }
 
-    init(document: Binding<ShipDocument>, initialTab: InspectorTab = .ship, initialSelection: Selection? = nil) {
+    init(document: Binding<ShipDocument>, initialTab: InspectorTab = .ship, initialSelection: Selection? = nil,
+         initialTool: Tool = .select, initialShape: Set<Tile> = [], initialMirror: MirrorMode = .off) {
         _document = document
         _tab = State(initialValue: initialTab)
         _selection = State(initialValue: initialSelection ?? .none)
+        _tool = State(initialValue: initialTool)
+        _pendingShape = State(initialValue: initialShape)
+        _mirrorMode = State(initialValue: initialMirror)
     }
 
     private var ship: Ship { draft ?? document.ship }
@@ -97,7 +103,8 @@ struct EditorView: View {
             VStack(spacing: 0) {
                 CanvasView(ship: ship, preview: preview, tool: tool, selection: $selection, zoom: zoom,
                            showGrid: showGrid, showShield: showShield, catalog: app.catalog,
-                           draft: $draft, commit: commit, recenterToken: recenter, pendingShape: $pendingShape)
+                           draft: $draft, commit: commit, recenterToken: recenter, pendingShape: $pendingShape,
+                           mirrorMode: mirrorMode, mirrorAxis2: mirrorAxis2)
                 Divider()
                 HStack {
                     Image(systemName: tool.icon)
@@ -112,6 +119,7 @@ struct EditorView: View {
 
             InspectorView(ship: Binding(get: { document.ship }, set: { document.ship = $0 }), preview: preview,
                           pendingShape: $pendingShape, createShape: createShape, tool: tool,
+                          mirrorMode: $mirrorMode, mirrorAxisOverride: $mirrorAxisOverride, mirrorAxis2: mirrorAxis2,
                           selection: $selection, tab: $tab, export: exportFile, exportToMods: exportToMods)
                 .frame(minWidth: 330, idealWidth: 360, maxWidth: 460)
         }
@@ -169,10 +177,15 @@ struct EditorView: View {
         return Tool.allCases.filter { $0 != .art }
     }
 
+    /// Effective mirror axis (doubled tiles).
+    var mirrorAxis2: Int {
+        mirrorAxisOverride ?? Mirror.autoAxis2(document.ship, mode: mirrorMode, fallback: pendingShape)
+    }
+
     func createShape() {
         var s = document.ship
         do {
-            let id = try s.makeShapedRoom(pendingShape)
+            let id = try s.makeShapedRoom(pendingShape, mirror: mirrorMode, axis2: mirrorAxis2)
             document.ship = s
             pendingShape = []
             selection = .room(id)

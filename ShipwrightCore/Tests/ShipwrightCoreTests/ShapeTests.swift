@@ -95,3 +95,33 @@ final class MountEdgeTests: XCTestCase {
         }
     }
 }
+
+final class MirrorTests: XCTestCase {
+    func testMirrorsAcrossShipCentre() {
+        var s = Ship()
+        s.rooms = [Room(x: 0, y: 0, w: 4, h: 4)]                       // centre line between rows 1 and 2
+        let axis = Mirror.autoAxis2(s, mode: .topBottom)
+        XCTAssertEqual(axis, 4)
+        XCTAssertEqual(Mirror.tile(Tile(5, -2), mode: .topBottom, axis2: axis), Tile(5, 5))
+        XCTAssertEqual(Mirror.room(Room(x: 5, y: -3, w: 2, h: 2), mode: .topBottom, axis2: axis).y, 5)
+        XCTAssertEqual(Mirror.tile(Tile(6, 1), mode: .leftRight, axis2: Mirror.autoAxis2(s, mode: .leftRight)), Tile(-3, 1))
+    }
+
+    func testSeparateHalvesBecomeTwoRooms() throws {
+        var s = Ship()
+        s.rooms = [Room(x: 0, y: 0, w: 4, h: 4)]
+        let nacelle: Set<Tile> = [Tile(5, -2), Tile(6, -2), Tile(7, -2), Tile(7, -1)]
+        try s.makeShapedRoom(nacelle, mirror: .topBottom, axis2: Mirror.autoAxis2(s, mode: .topBottom))
+        let all = Set(s.rooms.dropFirst().flatMap { r in (0..<r.w).flatMap { dx in (0..<r.h).map { Tile(r.x + dx, r.y + $0) } } })
+        XCTAssertTrue(all.isSuperset(of: nacelle))
+        XCTAssertTrue(all.contains(Tile(5, 5)) && all.contains(Tile(7, 4)))
+        XCTAssertEqual(Set(s.rooms.compactMap(\.groupID)).count, 2)      // two shaped rooms, one per half
+    }
+
+    func testTouchingHalvesMerge() throws {
+        var s = Ship()
+        // painted across the axis edge: the mirror touches it, so it's one room
+        try s.makeShapedRoom([Tile(0, 0), Tile(1, 0), Tile(1, 1)], mirror: .topBottom, axis2: 4)
+        XCTAssertEqual(Set(s.rooms.compactMap(\.groupID)).count, 1)
+    }
+}

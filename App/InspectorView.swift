@@ -9,6 +9,9 @@ struct InspectorView: View {
     @Binding var pendingShape: Set<Tile>
     let createShape: () -> Void
     let tool: Tool
+    @Binding var mirrorMode: MirrorMode
+    @Binding var mirrorAxisOverride: Int?
+    let mirrorAxis2: Int
     @Binding var selection: Selection
     @Binding var tab: InspectorTab
     let export: () -> Void
@@ -27,7 +30,8 @@ struct InspectorView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     switch tab {
                     case .ship: ShipPane(ship: $ship)
-                    case .rooms: SystemsPane(ship: $ship, selection: $selection, pendingShape: $pendingShape, createShape: createShape, tool: tool)
+                    case .rooms: SystemsPane(ship: $ship, selection: $selection, pendingShape: $pendingShape, createShape: createShape, tool: tool,
+                                             mirrorMode: $mirrorMode, mirrorAxisOverride: $mirrorAxisOverride, mirrorAxis2: mirrorAxis2)
                     case .loadout: LoadoutPane(ship: $ship, preview: preview)
                     case .hull: HullPane(ship: $ship, selection: $selection)
                     case .customize: CustomizationPane(ship: $ship)
@@ -100,8 +104,30 @@ struct SystemsPane: View {
     @Binding var pendingShape: Set<Tile>
     let createShape: () -> Void
     let tool: Tool
+    @Binding var mirrorMode: MirrorMode
+    @Binding var mirrorAxisOverride: Int?
+    let mirrorAxis2: Int
 
     var body: some View {
+        if tool == .shape || tool == .room {
+            Section {
+                Picker("Mirror", selection: $mirrorMode) {
+                    ForEach(MirrorMode.allCases) { Text($0.displayName).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if mirrorMode != .off {
+                    Toggle("Mirror across the ship's centre", isOn: Binding(
+                        get: { mirrorAxisOverride == nil },
+                        set: { mirrorAxisOverride = $0 ? nil : mirrorAxis2 }))
+                    if mirrorAxisOverride != nil {
+                        Stepper("Mirror line at \(mirrorMode == .topBottom ? "row" : "column") \(axisLabel)",
+                                value: Binding(get: { mirrorAxisOverride ?? mirrorAxis2 }, set: { mirrorAxisOverride = $0 }), in: -60...120)
+                    }
+                    Text("New rooms get a mirror image across the cyan line. A shape that touches its mirror becomes one symmetric room; separate halves become two rooms.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } header: { header("Mirror while drawing") }
+        }
         if tool == .shape || !pendingShape.isEmpty {
             Section {
                 Text(pendingShape.isEmpty ? "Drag across the grid to paint the room's tiles." : "\(pendingShape.count) tiles painted → \(ShapedRooms.decompose(pendingShape).count) FTL room piece(s).")
@@ -208,6 +234,14 @@ struct SystemsPane: View {
 }
 
 // MARK: - Loadout
+
+extension SystemsPane {
+    /// Mirror line position in tiles (".5" = through the middle of a row/column).
+    var axisLabel: String {
+        let v = mirrorAxisOverride ?? mirrorAxis2
+        return v % 2 == 0 ? "edge \(v / 2)" : "\(Double(v) / 2)"
+    }
+}
 
 struct LoadoutPane: View {
     @EnvironmentObject var app: AppModel

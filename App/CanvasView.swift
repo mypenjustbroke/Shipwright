@@ -16,6 +16,8 @@ struct CanvasView: View {
     let commit: (Ship) -> Void
     var recenterToken: Int = 0
     @Binding var pendingShape: Set<Tile>
+    var mirrorMode: MirrorMode = .off
+    var mirrorAxis2: Int = 0
 
     static let originTiles = CGPoint(x: 15, y: 10)
     static let worldTiles = CGSize(width: 60, height: 36)
@@ -210,11 +212,24 @@ struct CanvasView: View {
             }
         }
 
-        // shape being painted
-        for t in pendingShape {
-            let r = CGRect(x: CGFloat(t.x) * T, y: CGFloat(t.y) * T, width: T, height: T)
-            ctx.fill(Path(r), with: .color(.accentColor.opacity(0.35)))
-            ctx.stroke(Path(r.insetBy(dx: 0.5, dy: 0.5)), with: .color(.accentColor.opacity(0.8)), lineWidth: 1)
+        // mirror line while drawing rooms
+        let mirroring = mirrorMode != .off && (tool == .shape || tool == .room)
+        if mirroring {
+            let a = CGFloat(mirrorAxis2) * T / 2
+            var line = Path()
+            if mirrorMode == .topBottom { line.move(to: CGPoint(x: -origin.x, y: a)); line.addLine(to: CGPoint(x: worldSize.width - origin.x, y: a)) }
+            else { line.move(to: CGPoint(x: a, y: -origin.y)); line.addLine(to: CGPoint(x: a, y: worldSize.height - origin.y)) }
+            ctx.stroke(line, with: .color(.cyan.opacity(0.8)), style: StrokeStyle(lineWidth: 1.5, dash: [8, 5]))
+        }
+
+        // shape being painted (+ its mirror image, fainter)
+        let mirrorTiles = mirroring ? Mirror.tiles(pendingShape, mode: mirrorMode, axis2: mirrorAxis2).subtracting(pendingShape) : []
+        for (set, alpha) in [(pendingShape, 1.0), (mirrorTiles, 0.45)] {
+            for t in set {
+                let r = CGRect(x: CGFloat(t.x) * T, y: CGFloat(t.y) * T, width: T, height: T)
+                ctx.fill(Path(r), with: .color(.accentColor.opacity(0.35 * alpha)))
+                ctx.stroke(Path(r.insetBy(dx: 0.5, dy: 0.5)), with: .color(.accentColor.opacity(0.8 * alpha)), lineWidth: 1)
+            }
         }
 
         // doors
@@ -273,10 +288,17 @@ struct CanvasView: View {
 
         // in-progress room
         if case .creating(let s, let e) = drag {
-            let r = CGRect(x: CGFloat(min(s.x, e.x)) * T, y: CGFloat(min(s.y, e.y)) * T,
-                           width: CGFloat(abs(e.x - s.x) + 1) * T, height: CGFloat(abs(e.y - s.y) + 1) * T)
-            ctx.fill(Path(r), with: .color(.accentColor.opacity(0.25)))
-            ctx.stroke(Path(r), with: .color(.accentColor), lineWidth: 2)
+            let room = Room(x: min(s.x, e.x), y: min(s.y, e.y), w: abs(e.x - s.x) + 1, h: abs(e.y - s.y) + 1)
+            var previews = [(room, 1.0)]
+            if mirrorMode != .off {
+                let m = Mirror.room(room, mode: mirrorMode, axis2: mirrorAxis2)
+                if !m.overlaps(room) { previews.append((m, 0.5)) }
+            }
+            for (pr, alpha) in previews {
+                let r = rect(pr)
+                ctx.fill(Path(r), with: .color(.accentColor.opacity(0.25 * alpha)))
+                ctx.stroke(Path(r), with: .color(.accentColor.opacity(alpha)), lineWidth: 2)
+            }
         }
 
         // door hover hint
@@ -445,6 +467,18 @@ struct CanvasView: View {
             let r = Room(x: min(a.x, b.x), y: min(a.y, b.y), w: abs(b.x - a.x) + 1, h: abs(b.y - a.y) + 1)
             guard !s.rooms.contains(where: { $0.overlaps(r) }) else { return }
             s.rooms.append(r)
+            if mirrorMode != .off {
+                let m = Mirror.room(r, mode: mirrorMode, axis2: mirrorAxis2)
+                if m.overlaps(r) {
+                    // the mirror overlaps the original: grow it into one symmetric room instead
+                    let i = s.rooms.count - 1
+                    let x0 = min(r.x, m.x), y0 = min(r.y, m.y)
+                    let grown = Room(id: r.id, x: x0, y: y0, w: max(r.x + r.w, m.x + m.w) - x0, h: max(r.y + r.h, m.y + m.h) - y0)
+                    if !s.rooms.dropLast().contains(where: { $0.overlaps(grown) }) { s.rooms[i] = grown }
+                } else if !s.rooms.contains(where: { $0.overlaps(m) }) {
+                    s.rooms.append(m)
+                }
+            }
             selection = .room(r.id)
             commit(s)
         case .movingRoom, .resizingRoom, .movingMount, .movingArt, .movingEngine:

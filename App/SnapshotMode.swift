@@ -94,6 +94,15 @@ enum SnapshotMode {
             }
         }
 
+        // drawing a mirrored nacelle with the Shape tool
+        do {
+            var base = Ship(targetSlot: "PLAYER_SHIP_CIRCLE")
+            let core = Room(x: 4, y: 0, w: 3, h: 4); base.rooms.append(core); base.assign(.shields, toRoom: core.id, catalog: catalog)
+            let pending: Set<Tile> = [Tile(0, -2), Tile(1, -2), Tile(2, -2), Tile(3, -2), Tile(3, -1), Tile(3, 0)]
+            var d = ShipDocument(); d.needsSetup = false; d.ship = base
+            shots.append(("mirror_drawing", AnyView(MirrorHarness(doc: d, shape: pending)), CGSize(width: 1400, height: 820)))
+        }
+
         for (name, view, size) in shots {
             let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
             if let only = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_ONLY"], !name.hasPrefix(only) { continue }
@@ -141,5 +150,13 @@ private struct EditorHarness: View {
     var body: some View {
         EditorView(document: $doc, initialTab: tab,
                    initialSelection: selectRoom ?? (selectFirstRoom ? doc.ship.rooms.dropFirst(6).first.map { .room($0.id) } : nil))
+    }
+}
+
+private struct MirrorHarness: View {
+    @State var doc: ShipDocument
+    var shape: Set<Tile>
+    var body: some View {
+        EditorView(document: $doc, initialTab: .rooms, initialTool: .shape, initialShape: shape, initialMirror: .topBottom)
     }
 }
