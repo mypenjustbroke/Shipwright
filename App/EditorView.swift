@@ -133,7 +133,8 @@ struct EditorView: View {
                 case .exterior:
                     ExteriorView(ship: document.ship, zoom: zoom, animateToken: animateToken)
                 case .destruction:
-                    DestructionView(ship: document.ship, zoom: zoom, playToken: destroyToken)
+                    DestructionView(ship: document.ship, zoom: zoom, playToken: destroyToken,
+                                    wreck: Binding(get: { document.ship.wreckSettings }, set: { document.ship.wreckSettings = $0 }))
                 }
             }
             .frame(minWidth: 620)

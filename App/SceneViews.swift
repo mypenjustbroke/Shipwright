@@ -174,6 +174,7 @@ struct DestructionView: View {
     let ship: Ship
     let zoom: CGFloat
     let playToken: Int
+    @Binding var wreck: WreckSettings
     @StateObject private var model = SceneModel()
     @State private var frames: [CGImage] = []
     @State private var playStart = Date()
@@ -196,6 +197,11 @@ struct DestructionView: View {
             HStack(spacing: 14) {
                 Button { playStart = Date() } label: { Label("Replay", systemImage: "arrow.counterclockwise") }
                     .disabled(frames.isEmpty)
+                Picker("Break", selection: $wreck.style) {
+                    ForEach(BreakStyle.allCases) { Text($0.displayName).tag($0) }
+                }
+                .fixedSize()
+                Button { wreck.seed += 1 } label: { Label("Reshuffle", systemImage: "shuffle") }.fixedSize()
                 Text("Speed").fixedSize()
                 Picker("Speed", selection: $speed) {
                     Text("¼×").tag(0.25); Text("½×").tag(0.5); Text("1×").tag(1.0)

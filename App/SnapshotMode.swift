@@ -195,6 +195,7 @@ private struct JoinHarness: View {
 }
 
 private struct ViewModeHarness: View {
+    // (destruction view reads/writes wreck settings through the document)
     @State var doc: ShipDocument
     var mode: ViewMode
     var body: some View { EditorView(document: $doc, initialTab: .loadout, initialViewMode: mode) }

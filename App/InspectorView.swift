@@ -447,6 +447,7 @@ struct HullPane: View {
         }
 
         mountsEditor
+        WreckageSection(wreck: $ship.wreckSettings)
     }
 
     @ViewBuilder
@@ -659,4 +660,25 @@ struct CheckPane: View {
 
 func header(_ s: String) -> some View {
     Text(s.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+}
+
+/// How the ship breaks apart when destroyed.
+struct WreckageSection: View {
+    @Binding var wreck: WreckSettings
+    var body: some View {
+        Section {
+            Picker("Break style", selection: $wreck.style) {
+                ForEach(BreakStyle.allCases) { Text($0.displayName).tag($0) }
+            }
+            Text(wreck.style.blurb).font(.caption).foregroundStyle(.secondary)
+            Slider(value: $wreck.jaggedness, in: 0...1) { Text("Jaggedness") }
+            Toggle("Scorched edges", isOn: $wreck.scorch)
+            Toggle("Torn pipes & wires", isOn: $wreck.debris)
+            HStack {
+                Button { wreck.seed += 1 } label: { Label("Reshuffle", systemImage: "shuffle") }
+                Spacer()
+                Text("Preview it in the Destruction view (⌥⌘3).").font(.caption).foregroundStyle(.secondary)
+            }
+        } header: { header("Wreckage") }
+    }
 }

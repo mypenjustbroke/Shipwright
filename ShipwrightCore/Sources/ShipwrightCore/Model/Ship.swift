@@ -428,6 +428,12 @@ public struct Ship: Codable, Hashable, Sendable {
     public var offsets: ScreenOffsets?
 
     public var art: ArtMode = .generated(HullParams())
+    /// How the ship breaks apart when destroyed (nil in older files → defaults).
+    public var wreck: WreckSettings?
+    public var wreckSettings: WreckSettings {
+        get { wreck ?? WreckSettings() }
+        set { wreck = newValue }
+    }
 
     public init(targetSlot: String = "PLAYER_SHIP_HARD_2", name: String = "The New Ship",
                 shipClass: String = "Custom Cruiser",

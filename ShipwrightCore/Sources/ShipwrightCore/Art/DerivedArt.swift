@@ -201,7 +201,11 @@ public enum ArtRenderer {
         let ellipse = ship.ellipse ?? DerivedArt.autoEllipse(hullX: hx, hullY: hy, hullW: hull.width, hullH: hull.height, ship: ship)
         // Imported ships keep their own shield art; everything else gets a bubble sized to the ellipse.
         if shieldImg == nil { shieldImg = DerivedArt.shield(a: ellipse.a, b: ellipse.b) }
-        if gibs.count < 6 { gibs = DerivedArt.gibs(hull) }
+        if gibs.count < 6 {
+            // structural seams = room column boundaries, in hull-image px
+            let seams = Set(ship.rooms.flatMap { [($0.x) * tileSize - hx, ($0.x + $0.w) * tileSize - hx] }).filter { $0 > 0 && $0 < hull.width }
+            gibs = Wreckage.gibs(hull, settings: ship.wreckSettings, seams: Array(seams))
+        }
         return ArtBundle(hull: hull, hullX: hx, hullY: hy,
                          floor: floorImg ?? Canvas(w: 1, h: 1).image(), floorX: fx, floorY: fy,
                          cloak: cloakImg ?? DerivedArt.cloak(hull), cloakX: cx, cloakY: cy,

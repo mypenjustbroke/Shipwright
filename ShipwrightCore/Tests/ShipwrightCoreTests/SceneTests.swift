@@ -81,3 +81,43 @@ final class ThrustTests: XCTestCase {
         try PNG.encode(cv.image()).write(to: URL(fileURLWithPath: dir).appendingPathComponent("thrust.png"))
     }
 }
+
+final class WreckageTests: XCTestCase {
+    func testEveryBreakStyleMakesSixPieces() throws {
+        var s = sampleShip()
+        var last: [Data] = []
+        for style in BreakStyle.allCases {
+            var w = WreckSettings(); w.style = style
+            s.wreck = w
+            let b = try XCTUnwrap(ArtRenderer.render(s))
+            XCTAssertEqual(b.gibs.count, 6, "\(style)")
+            XCTAssertTrue(b.gibs.allSatisfy { PNG.image($0.png) != nil })
+            let sig = b.gibs.map(\.png)
+            XCTAssertNotEqual(sig, last, "\(style) should differ from the previous style")
+            last = sig
+        }
+        // reshuffle changes the break
+        var w = WreckSettings(); w.seed = 1; s.wreck = w
+        let a = ArtRenderer.render(s)!.gibs.map(\.png)
+        w.seed = 2; s.wreck = w
+        XCTAssertNotEqual(a, ArtRenderer.render(s)!.gibs.map(\.png))
+        // older files decode without the field
+        XCTAssertNil(try JSONDecoder().decode(Ship.self, from: JSONEncoder().encode(sampleShip())).wreck)
+    }
+
+    func testWriteWreckPreview() throws {
+        guard let dir = ProcessInfo.processInfo.environment["SHIPWRIGHT_PREVIEW_DIR"] else { throw XCTSkip("no preview dir") }
+        var s = sampleShip()
+        s.weapons = ["LASER_BURST_3"]
+        var frames: [CGImage] = []
+        for style in BreakStyle.allCases {
+            var w = WreckSettings(); w.style = style; s.wreck = w
+            let sc = ShipScene(ship: s, catalog: Fixture.catalog)!
+            frames.append(sc.destruction(at: ShipScene.breakDelay + 0.7))
+        }
+        let w = frames.map(\.width).max()!, h = frames.map(\.height).max()!
+        let cv = Canvas(w: w, h: h * frames.count)
+        for (i, f) in frames.enumerated() { cv.draw(f, x: 0, y: i * h) }
+        try PNG.encode(cv.image()).write(to: URL(fileURLWithPath: dir).appendingPathComponent("wreck.png"))
+    }
+}
