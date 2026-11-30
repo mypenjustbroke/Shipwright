@@ -46,6 +46,7 @@ struct SceneImage: View {
                 .resizable()
                 .frame(width: CGFloat(image.width) * zoom, height: CGFloat(image.height) * zoom)
                 .padding(20)
+                .background(alignment: .topLeading) { PanHandle().frame(width: 1, height: 1).allowsHitTesting(false) }
         }
         .defaultScrollAnchor(.center)
     }

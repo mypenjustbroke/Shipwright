@@ -54,6 +54,7 @@ struct CanvasView: View {
                         .onContinuousHover { phase in
                             if case .active(let p) = phase { hoverPoint = toWorld(p) } else { hoverPoint = nil }
                         }
+                    PanHandle().frame(width: 1, height: 1).allowsHitTesting(false)
                     // invisible anchor at the ship's centre, for scrollTo
                     Color.clear.frame(width: 1, height: 1)
                         .offset(x: (origin.x + shipCenter.x) * zoom, y: (origin.y + shipCenter.y) * zoom)

@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import ShipwrightCore
 
 /// Shown for a brand-new document: start blank, from a starter layout, or from a game ship.
@@ -11,7 +12,36 @@ struct SetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("New Ship").font(.title2.bold())
+            HStack {
+                Text("New Ship").font(.title2.bold())
+                Spacer()
+                Button { NSDocumentController.shared.openDocument(nil) } label: {
+                    Label("Open…", systemImage: "folder")
+                }
+                .keyboardShortcut("o")
+                .help("Open a saved .ftlship (or an exported .ftl mod)")
+            }
+
+            if !recents.isEmpty {
+                GroupBox {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Open a recent ship").font(.headline)
+                        ForEach(recents, id: \.self) { url in
+                            Button { open(url) } label: {
+                                HStack {
+                                    Image(systemName: "doc").foregroundStyle(.secondary)
+                                    Text(url.deletingPathExtension().lastPathComponent)
+                                    Spacer()
+                                    Text(url.deletingLastPathComponent().lastPathComponent)
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
+                }
+            }
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
@@ -54,6 +84,18 @@ struct SetupView: View {
         }
         .padding(24)
         .frame(width: 520)
+    }
+
+    private var recents: [URL] {
+        NSDocumentController.shared.recentDocumentURLs
+            .filter { FileManager.default.fileExists(atPath: $0.path) }
+            .prefix(5).map { $0 }
+    }
+
+    private func open(_ url: URL) {
+        NSDocumentController.shared.openDocument(withContentsOf: url, display: true) { _, _, err in
+            if let err { self.error = err.localizedDescription }
+        }
     }
 
     private func start(_ ship: Ship) {

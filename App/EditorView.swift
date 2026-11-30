@@ -418,10 +418,10 @@ struct EditorView: View {
                     .foregroundStyle(.secondary)
                 switch b {
                 case .openSlipstream:
-                    Text(app.slipstreamMode == "patch" ? "Patch this ship into FTL with Slipstream and start the game?" : "Open Slipstream to patch your ship into FTL?")
+                    Text("Open Slipstream to patch your ship into FTL?")
                     Spacer()
                     Button("Not Now") { withAnimation { banner = nil } }
-                    Button(app.slipstreamMode == "patch" ? "Patch & Play" : "Open Slipstream") {
+                    Button("Open Slipstream") {
                         withAnimation { banner = nil }
                         do { toast(try app.runSlipstream(mod: lastExport)) }
                         catch { alert = AlertInfo(title: "Couldn't start Slipstream", message: error.localizedDescription) }

@@ -20,10 +20,6 @@ final class AppModel: ObservableObject {
     @Published var slipstreamCommand: String = UserDefaults.standard.string(forKey: "slipstreamCommand") ?? "" {
         didSet { UserDefaults.standard.set(slipstreamCommand, forKey: "slipstreamCommand") }
     }
-    /// "open" = just launch Slipstream; "patch" = patch the new mod and start FTL.
-    @Published var slipstreamMode: String = UserDefaults.standard.string(forKey: "slipstreamMode") ?? "open" {
-        didSet { UserDefaults.standard.set(slipstreamMode, forKey: "slipstreamMode") }
-    }
 
     // MARK: user + agreement
 
@@ -62,26 +58,67 @@ final class AppModel: ObservableObject {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw NSError(domain: "Shipwright", code: 2, userInfo: [NSLocalizedDescriptionKey: "Slipstream command not found: \(url.path)"])
         }
-        var args: [String] = []
-        let patching = slipstreamMode == "patch" && mod != nil
-        if patching, let mod { args = ["--patch", mod.lastPathComponent, "--runftl"] }
+        // Shipwright only opens Slipstream; the user ticks mods and patches there.
+        let args: [String] = []
+        let dir = url.deletingLastPathComponent()
         let p = Process()
-        p.currentDirectoryURL = url.deletingLastPathComponent()
-        switch url.pathExtension.lowercased() {
-        case "app":
+        p.currentDirectoryURL = dir
+        let ext = url.pathExtension.lowercased()
+        // modman.command only works inside Terminal (launched headless it asks Terminal via AppleScript,
+        // which silently fails without Automation permission) — so run the jar beside it with Java directly.
+        let jar: URL? = ext == "jar" ? url
+            : FileManager.default.fileExists(atPath: dir.appendingPathComponent("modman.jar").path) ? dir.appendingPathComponent("modman.jar") : nil
+        if ext == "app" {
             p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             p.arguments = ["-a", url.path] + (args.isEmpty ? [] : ["--args"] + args)
-        case "jar":
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/java")
-            p.arguments = ["-jar", url.path] + args
-        default:   // modman.command / .sh / any executable script
-            p.executableURL = URL(fileURLWithPath: "/bin/sh")
-            p.arguments = [url.path] + args
+        } else if let jar {
+            guard let java = Self.javaExecutable() else {
+                throw NSError(domain: "Shipwright", code: 3, userInfo: [NSLocalizedDescriptionKey: "Slipstream needs Java, and none was found. Install Java (for example from adoptium.net), then try again."])
+            }
+            p.executableURL = java
+            p.arguments = ["-jar", jar.path] + args
+            p.currentDirectoryURL = jar.deletingLastPathComponent()
+        } else {
+            // some other script: open it the way a double-click would (in Terminal)
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            p.arguments = [url.path]
         }
-        p.standardOutput = FileHandle.nullDevice
-        p.standardError = FileHandle.nullDevice
+        let logURL = FileManager.default.temporaryDirectory.appendingPathComponent("shipwright-slipstream.log")
+        FileManager.default.createFile(atPath: logURL.path, contents: nil)
+        let log = try FileHandle(forWritingTo: logURL)
+        p.standardOutput = log
+        p.standardError = log
         try p.run()
-        return patching ? "Slipstream is patching \(mod!.lastPathComponent) and will start FTL." : "Opened Slipstream."
+        // a broken launch (wrong Java, bad jar) exits almost immediately — report it instead of silence
+        let deadline = Date().addingTimeInterval(1.5)
+        while p.isRunning && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+        if !p.isRunning && p.terminationStatus != 0 && p.executableURL?.lastPathComponent != "open" {
+            let tail = (try? String(contentsOf: logURL, encoding: .utf8))?.split(separator: "\n").suffix(3).joined(separator: "\n") ?? ""
+            throw NSError(domain: "Shipwright", code: 4, userInfo: [NSLocalizedDescriptionKey: "Slipstream quit straight away (exit \(p.terminationStatus)). \(tail)"])
+        }
+        if p.isRunning {
+            let pid = p.processIdentifier
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                NSRunningApplication(processIdentifier: pid)?.activate()
+            }
+        }
+        return "Opened Slipstream — tick \(mod?.lastPathComponent ?? "your ship") and press Patch."
+    }
+
+    /// The Java Slipstream's own launcher would use: java_home's pick, else whatever is on the PATH.
+    static func javaExecutable() -> URL? {
+        let q = Process(); let pipe = Pipe()
+        q.executableURL = URL(fileURLWithPath: "/usr/libexec/java_home")
+        q.standardOutput = pipe; q.standardError = FileHandle.nullDevice
+        if (try? q.run()) != nil {
+            q.waitUntilExit()
+            let home = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let java = URL(fileURLWithPath: home).appendingPathComponent("bin/java")
+            if q.terminationStatus == 0, FileManager.default.isExecutableFile(atPath: java.path) { return java }
+        }
+        for c in ["/opt/homebrew/opt/openjdk/bin/java", "/opt/homebrew/bin/java", "/usr/local/bin/java"]
+            where FileManager.default.isExecutableFile(atPath: c) { return URL(fileURLWithPath: c) }
+        return nil
     }
 
     var resolvedDatURL: URL? {

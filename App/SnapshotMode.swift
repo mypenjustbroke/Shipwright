@@ -36,7 +36,7 @@ enum SnapshotMode {
             ("editor_systems", AnyView(EditorHarness(doc: generated, tab: .rooms, selectFirstRoom: true)), CGSize(width: 1400, height: 820)),
             ("editor_loadout", AnyView(EditorHarness(doc: generated, tab: .loadout)), CGSize(width: 1400, height: 1500)),
             ("editor_check", AnyView(EditorHarness(doc: generated, tab: .check)), CGSize(width: 1400, height: 820)),
-            ("setup", AnyView(SetupView(document: .constant(ShipDocument()))), CGSize(width: 520, height: 420)),
+            ("setup", AnyView(SetupView(document: .constant(ShipDocument()))), CGSize(width: 520, height: 640)),
             ("settings", AnyView(SettingsView()), CGSize(width: 560, height: 420)),
         ]
         if let c = catalog, let kestrel = try? ShipImporter.importShip("PLAYER_SHIP_HARD", from: c) {

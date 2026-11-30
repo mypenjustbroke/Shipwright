@@ -67,22 +67,9 @@ struct SettingsView: View {
                 TextField("Slipstream command", text: $app.slipstreamCommand, prompt: Text("Paste the path to modman.command, Slipstream.app or modman.jar"))
                     .onSubmit { app.slipstreamCommand = AppModel.cleanPath(app.slipstreamCommand) }
                 pathStatus(app.slipstreamURL, isFolder: false)
-                Picker("When you choose to open Slipstream", selection: $app.slipstreamMode) {
-                    Text("Open Slipstream").tag("open")
-                    Text("Patch this ship and launch FTL").tag("patch")
-                }
-                .pickerStyle(.radioGroup)
-                if app.slipstreamMode == "patch" {
-                    Label("Patching uses only the ship you just exported (Slipstream's --patch). Other mods you normally tick in Slipstream won't be applied in that run.",
-                          systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(.orange)
-                }
                 HStack {
                     Button("Choose…") { app.chooseSlipstream() }
                     Button("Test: Open Slipstream") {
-                        let mode = app.slipstreamMode
-                        app.slipstreamMode = "open"
-                        defer { app.slipstreamMode = mode }
                         do { testResult = try app.runSlipstream(mod: nil) } catch { testResult = error.localizedDescription }
                     }
                     .disabled(app.slipstreamURL == nil)
