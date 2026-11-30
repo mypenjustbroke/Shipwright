@@ -230,17 +230,29 @@ struct EditorView: View {
             return
         }
         guard let data = exportData() else { return }
-        write(data, to: folder.appendingPathComponent(exportFileName))
+        let url = folder.appendingPathComponent(exportFileName)
+        guard write(data, to: url) else { return }
+        if app.slipstreamURL != nil {
+            do {
+                let what = try app.runSlipstream(mod: url)
+                alert = AlertInfo(title: "Exported \(url.lastPathComponent)", message: "Saved to \(folder.path).\n\n\(what)")
+            } catch {
+                alert = AlertInfo(title: "Exported, but Slipstream didn't start", message: "Saved to \(folder.path).\n\n\(error.localizedDescription)")
+            }
+        }
     }
 
-    private func write(_ data: Data, to url: URL) {
+    @discardableResult
+    private func write(_ data: Data, to url: URL) -> Bool {
         do {
             try data.write(to: url, options: .atomic)
             let slot = app.slotChoices.first { $0.id == document.ship.targetSlot }?.label ?? document.ship.targetSlot
             alert = AlertInfo(title: "Exported \(url.lastPathComponent)",
                               message: "Saved to \(url.deletingLastPathComponent().path).\n\nIn Slipstream Mod Manager, tick it and press Patch. In FTL it replaces \(slot) in the hangar.")
+            return true
         } catch {
             alert = AlertInfo(title: "Export failed", message: error.localizedDescription)
+            return false
         }
     }
 }

@@ -251,3 +251,15 @@ final class EditingTests: XCTestCase {
         XCTAssertTrue(s.moveRoom(id: s.rooms[4].id, dx: 0, dy: 3))
     }
 }
+
+final class PathInputTests: XCTestCase {
+    func testCleansPastedPaths() {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        XCTAssertEqual(PathInput.clean("  \"/Users/me/Slipstream Mod Manager/mods/\"  "), "/Users/me/Slipstream Mod Manager/mods")
+        XCTAssertEqual(PathInput.clean(#"/Users/me/Slipstream\ Mod\ Manager/modman.command"#), "/Users/me/Slipstream Mod Manager/modman.command")
+        XCTAssertEqual(PathInput.clean("~/Games/mods"), home + "/Games/mods")
+        XCTAssertEqual(PathInput.clean("file:///Users/me/My%20Mods/"), "/Users/me/My Mods")
+        XCTAssertEqual(PathInput.clean("'/tmp/x (1)'"), "/tmp/x (1)")
+        XCTAssertEqual(PathInput.clean(""), "")
+    }
+}

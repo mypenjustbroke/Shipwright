@@ -98,6 +98,18 @@ struct CanvasView: View {
                        with: .color(.white.opacity(0.25)), lineWidth: 1)
         }
 
+        // weapons — drawn BEFORE the hull, exactly as FTL layers them (guns sit under the hull)
+        for (i, m) in ship.mounts.enumerated() {
+            if i < ship.weapons.count, let catalog, let img = WeaponSpriteCache.image(ship.weapons[i], m, catalog) {
+                let p = catalog.weaponArt(forWeapon: ship.weapons[i])!.placement(for: m)
+                ctx.draw(Image(decorative: img, scale: 1).interpolation(.none), in: p.rect)   // crisp game pixels
+            } else {
+                let r = HullGenerator.defaultFootprint(m)
+                ctx.stroke(Path(roundedRect: r, cornerRadius: 2), with: .color(.white.opacity(0.35)),
+                           style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+        }
+
         // hull + floor
         if let p = preview {
             ctx.draw(Image(decorative: p.hull, scale: 1).interpolation(.none),
@@ -121,6 +133,12 @@ struct CanvasView: View {
         for r in ship.rooms {
             let rr = rect(r)
             ctx.fill(Path(rr), with: .color(Color(red: 0.86, green: 0.85, blue: 0.82)))
+            // the game's interior art (consoles, beds, machinery) for this room's system
+            let interior = ship.systems(inRoom: r.id).first { $0.interiorImage != nil }
+            if let name = interior?.interiorImage, let catalog, let img = InteriorCache.image(name, catalog) {
+                ctx.draw(Image(decorative: img, scale: 1).interpolation(.none),
+                         in: CGRect(x: rr.minX, y: rr.minY, width: CGFloat(img.width), height: CGFloat(img.height)))
+            }
             // tile lines
             var tl = Path()
             for i in 1..<max(1, r.w) { tl.move(to: CGPoint(x: rr.minX + CGFloat(i) * T, y: rr.minY)); tl.addLine(to: CGPoint(x: rr.minX + CGFloat(i) * T, y: rr.maxY)) }
@@ -131,10 +149,35 @@ struct CanvasView: View {
             let systems = ship.systems(inRoom: r.id)
             if let s = systems.first {
                 let icon = ctx.resolve(Image(systemName: s.kind.symbol))
-                let c = CGPoint(x: rr.midX, y: rr.midY - (r.h > 1 ? 6 : 3))
                 var icx = ctx
                 icx.opacity = s.start ? 1 : 0.4
-                icx.draw(icon, in: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18))
+                if interior != nil {
+                    // art shows the room; keep a small badge so the system is still identifiable
+                    let b = CGRect(x: rr.maxX - 15, y: rr.minY + 3, width: 12, height: 12)
+                    icx.fill(Path(roundedRect: b.insetBy(dx: -1.5, dy: -1.5), cornerRadius: 3), with: .color(.white.opacity(0.85)))
+                    var dark = icon
+                    dark.shading = .color(.black)
+                    icx.draw(dark, in: b)
+                } else {
+                    let c = CGPoint(x: rr.midX, y: rr.midY - (r.h > 1 ? 6 : 3))
+                    icx.draw(icon, in: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18))
+                }
+                // custom console position: where the crew member stands, facing the console
+                if let slot = s.slot, s.kind.isManned, r.w > 0 {
+                    let tx = slot.number % r.w, ty = slot.number / r.w
+                    let cx = rr.minX + CGFloat(tx) * T + T / 2, cy = rr.minY + CGFloat(ty) * T + T / 2
+                    var tri = Path()
+                    let d: CGFloat = 7
+                    switch slot.direction {
+                    case "up": tri.move(to: CGPoint(x: cx, y: cy - d)); tri.addLine(to: CGPoint(x: cx - d, y: cy + d / 2)); tri.addLine(to: CGPoint(x: cx + d, y: cy + d / 2))
+                    case "down": tri.move(to: CGPoint(x: cx, y: cy + d)); tri.addLine(to: CGPoint(x: cx - d, y: cy - d / 2)); tri.addLine(to: CGPoint(x: cx + d, y: cy - d / 2))
+                    case "left": tri.move(to: CGPoint(x: cx - d, y: cy)); tri.addLine(to: CGPoint(x: cx + d / 2, y: cy - d)); tri.addLine(to: CGPoint(x: cx + d / 2, y: cy + d))
+                    default: tri.move(to: CGPoint(x: cx + d, y: cy)); tri.addLine(to: CGPoint(x: cx - d / 2, y: cy - d)); tri.addLine(to: CGPoint(x: cx - d / 2, y: cy + d))
+                    }
+                    tri.closeSubpath()
+                    ctx.fill(tri, with: .color(.accentColor.opacity(0.85)))
+                    ctx.stroke(tri, with: .color(.black), lineWidth: 1)
+                }
                 if r.h > 1 || r.w > 1 {
                     let label = systems.map { $0.kind.shortName }.joined(separator: "/") + (s.start ? " \(s.power)" : " (opt)")
                     icx.draw(Text(label).font(.system(size: 8, weight: .semibold)).foregroundColor(.black),
@@ -178,18 +221,6 @@ struct CanvasView: View {
             ctx.fill(Path(roundedRect: r, cornerRadius: 1.5), with: .color(color))
             ctx.stroke(Path(roundedRect: r, cornerRadius: 1.5), with: .color(.black), lineWidth: 1)
             if selection == .door(d.id) { ctx.stroke(Path(r.insetBy(dx: -3, dy: -3)), with: .color(.accentColor), lineWidth: 2) }
-        }
-
-        // weapons, drawn exactly where FTL draws them
-        for (i, m) in ship.mounts.enumerated() {
-            if i < ship.weapons.count, let catalog, let img = WeaponSpriteCache.image(ship.weapons[i], m, catalog) {
-                let p = catalog.weaponArt(forWeapon: ship.weapons[i])!.placement(for: m)
-                ctx.draw(Image(decorative: img, scale: 1).interpolation(.none), in: p.rect)   // crisp game pixels
-            } else {
-                let r = HullGenerator.defaultFootprint(m)
-                ctx.stroke(Path(roundedRect: r, cornerRadius: 2), with: .color(.white.opacity(0.35)),
-                           style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
-            }
         }
 
         // starting crew at their stations
@@ -399,6 +430,17 @@ struct CanvasView: View {
         case .none: break
         }
         draft = nil
+    }
+}
+
+/// Interior room images from the game, cached by name.
+enum InteriorCache {
+    private static var cache: [String: CGImage] = [:]
+    static func image(_ name: String, _ catalog: GameCatalog) -> CGImage? {
+        if let c = cache[name] { return c }
+        guard let d = catalog.data("img/ship/interior/\(name).png"), let img = PNG.image(d) else { return nil }
+        cache[name] = img
+        return img
     }
 }
 

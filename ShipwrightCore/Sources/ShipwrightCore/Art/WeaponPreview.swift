@@ -50,12 +50,13 @@ public enum WeaponPreview {
         cv.ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
         cv.ctx.interpolationQuality = .none
         let ox = Int(box.minX), oy = Int(box.minY)
-        cv.draw(hull.image, x: hull.x - ox, y: hull.y - oy)
-        if let f = hull.floor { cv.draw(f, x: hull.fx - ox, y: hull.fy - oy) }
+        // FTL draws weapons UNDER the hull: retracted guns tuck beneath it and slide out when powered.
         let t = max(0, min(1, slide))
         let x = Double(retracted.minX) + (Double(out.minX) - Double(retracted.minX)) * t
         let y = Double(retracted.minY) + (Double(out.minY) - Double(retracted.minY)) * t
         cv.draw(art.transformed(for: mount, charged: charged, frame: frame), x: Int(x.rounded()) - ox, y: Int(y.rounded()) - oy)
+        cv.draw(hull.image, x: hull.x - ox, y: hull.y - oy)
+        if let f = hull.floor { cv.draw(f, x: hull.fx - ox, y: hull.fy - oy) }
         let big = Canvas(w: W * zoom, h: H * zoom)
         big.ctx.interpolationQuality = .none
         big.draw(cv.image(), x: 0, y: 0, w: W * zoom, h: H * zoom)

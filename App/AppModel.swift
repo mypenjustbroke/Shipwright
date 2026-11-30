@@ -17,14 +17,61 @@ final class AppModel: ObservableObject {
         didSet { UserDefaults.standard.set(modsFolderPath, forKey: "modsFolderPath") }
     }
 
+    @Published var slipstreamCommand: String = UserDefaults.standard.string(forKey: "slipstreamCommand") ?? "" {
+        didSet { UserDefaults.standard.set(slipstreamCommand, forKey: "slipstreamCommand") }
+    }
+    /// "open" = just launch Slipstream; "patch" = patch the new mod and start FTL.
+    @Published var slipstreamMode: String = UserDefaults.standard.string(forKey: "slipstreamMode") ?? "open" {
+        didSet { UserDefaults.standard.set(slipstreamMode, forKey: "slipstreamMode") }
+    }
+
     private init() { reload() }
+
+    static func cleanPath(_ raw: String) -> String { PathInput.clean(raw) }
+
+    var slipstreamURL: URL? {
+        let p = Self.cleanPath(slipstreamCommand)
+        return p.isEmpty ? nil : URL(fileURLWithPath: p)
+    }
+
+    /// Run the configured Slipstream command. Returns a short description of what was started.
+    @discardableResult
+    func runSlipstream(mod: URL?) throws -> String {
+        guard let url = slipstreamURL else { throw NSError(domain: "Shipwright", code: 1, userInfo: [NSLocalizedDescriptionKey: "No Slipstream command set in Settings."]) }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw NSError(domain: "Shipwright", code: 2, userInfo: [NSLocalizedDescriptionKey: "Slipstream command not found: \(url.path)"])
+        }
+        var args: [String] = []
+        let patching = slipstreamMode == "patch" && mod != nil
+        if patching, let mod { args = ["--patch", mod.lastPathComponent, "--runftl"] }
+        let p = Process()
+        p.currentDirectoryURL = url.deletingLastPathComponent()
+        switch url.pathExtension.lowercased() {
+        case "app":
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            p.arguments = ["-a", url.path] + (args.isEmpty ? [] : ["--args"] + args)
+        case "jar":
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/java")
+            p.arguments = ["-jar", url.path] + args
+        default:   // modman.command / .sh / any executable script
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = [url.path] + args
+        }
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try p.run()
+        return patching ? "Slipstream is patching \(mod!.lastPathComponent) and will start FTL." : "Opened Slipstream."
+    }
 
     var resolvedDatURL: URL? {
         if !datPath.isEmpty, let u = GameCatalog.resolveDat(URL(fileURLWithPath: datPath)) { return u }
         return GameCatalog.resolveDat(GameCatalog.defaultDatURL)
     }
 
-    var modsFolder: URL? { modsFolderPath.isEmpty ? nil : URL(fileURLWithPath: modsFolderPath) }
+    var modsFolder: URL? {
+        let p = Self.cleanPath(modsFolderPath)
+        return p.isEmpty ? nil : URL(fileURLWithPath: p)
+    }
 
     func reload() {
         guard let url = resolvedDatURL else {
@@ -56,6 +103,13 @@ final class AppModel: ObservableObject {
             datPath = u.path
             reload()
         }
+    }
+
+    func chooseSlipstream() {
+        let p = NSOpenPanel()
+        p.message = "Choose Slipstream's modman.command (or the Slipstream app / modman.jar)"
+        p.canChooseFiles = true; p.canChooseDirectories = false; p.treatsFilePackagesAsDirectories = false
+        if p.runModal() == .OK, let u = p.url { slipstreamCommand = u.path }
     }
 
     func chooseModsFolder() {
