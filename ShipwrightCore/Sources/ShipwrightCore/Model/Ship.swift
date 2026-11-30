@@ -330,6 +330,10 @@ public struct HullParams: Codable, Hashable, Sendable {
     public var customEngines: [EnginePlacement] = []
     /// Custom engines are mirrored top ↔ bottom about the ship's centre line.
     public var symmetricEngines: Bool = true
+    /// Wing dimensions: length along the hull (×), span outward (×), and position from stern (0…1).
+    public var finLength: Double = 1.0
+    public var finSpan: Double = 1.0
+    public var finPosition: Double = 0.12
 
     public init(style: HullStyle = .federation, nose: Int = 0, tail: Int = 0, fins: Int = 0, pods: Int = 0,
                 look: HullLook = HullLook()) {
@@ -338,6 +342,7 @@ public struct HullParams: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case style, nose, tail, fins, pods, look, engineLayout, engineScale, plume, customEngines, symmetricEngines
+        case finLength, finSpan, finPosition
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -352,6 +357,9 @@ public struct HullParams: Codable, Hashable, Sendable {
         plume = try c.decodeIfPresent(Amount.self, forKey: .plume) ?? .none
         customEngines = try c.decodeIfPresent([EnginePlacement].self, forKey: .customEngines) ?? []
         symmetricEngines = try c.decodeIfPresent(Bool.self, forKey: .symmetricEngines) ?? true
+        finLength = try c.decodeIfPresent(Double.self, forKey: .finLength) ?? 1.0
+        finSpan = try c.decodeIfPresent(Double.self, forKey: .finSpan) ?? 1.0
+        finPosition = try c.decodeIfPresent(Double.self, forKey: .finPosition) ?? 0.12
     }
     public static func random<G: RandomNumberGenerator>(using g: inout G) -> HullParams {
         HullParams(style: HullStyle.allCases.randomElement(using: &g)!,

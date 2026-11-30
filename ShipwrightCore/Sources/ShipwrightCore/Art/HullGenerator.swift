@@ -156,14 +156,22 @@ public enum HullGenerator {
 
         // ---- fins (behind body)
         let paint = Painter(c: c, pal: pal, lw: lw)
-        let finX = backX + bodyLen * 0.12
-        let finExtent = columnExtent(Int(finX + bodyLen * 0.12)) ?? (bb.minY, bb.maxY)
-        let topY = Double(finExtent.top) + 4, botY = Double(finExtent.bottom) - 4
-        let finLen = min(bodyLen * 0.34, 190)
+        let finX = backX + bodyLen * max(0, min(0.85, params.finPosition))
+        let finLen = min(bodyLen * 0.34, 190) * max(0.4, min(2.0, params.finLength))
         var finCenters: [CGPoint] = []
         for side in [-1.0, 1.0] {
-            let edge = side < 0 ? topY : botY
-            finCenters.append(drawFins(params.fins, finX: finX, finLen: finLen, edge: edge, side: side, look: look, paint: paint))
+            // the wing root sits on this side's hull edge where it starts…
+            guard let ext = columnExtent(Int(finX + 8)) else { continue }
+            let edgeY = side < 0 ? ext.top : ext.bottom
+            // …and may only run as far as that edge stays level (so it never overhangs a notch or open space)
+            var runEnd = Int(finX + 8)
+            while runEnd < bb.maxX, let e = columnExtent(runEnd + 1), abs((side < 0 ? e.top : e.bottom) - edgeY) <= 3 { runEnd += 1 }
+            let available = Double(runEnd) - finX
+            let fitted = min(finLen, available / Self.finRootFactor(params.fins))
+            guard fitted >= 14 else { continue }
+            let edge = Double(edgeY) - side * 4
+            finCenters.append(drawFins(params.fins, finX: finX, finLen: fitted, edge: edge, side: side,
+                                       span: max(0.4, min(2.5, params.finSpan)), look: look, paint: paint))
         }
 
         // ---- engines (behind body): single / one per prong / custom placements
@@ -247,9 +255,15 @@ public enum HullGenerator {
         }
         // deck plating + system hardware over each room, conduits through empty rooms
         if look.roomDetail {
-            canvas.clip(to: body)
+            // the deck follows the hull's own contour, inset by the hull margin: rounded hulls get
+            // rounded deck corners, sloped hulls get sloped ones — no square plates poking at curves
+            var deck = Mask(w: W, h: H)
+            let inset = Float(max(4, m - 3))
+            for i in 0..<(W * H) where dist[i] > inset { deck.px[i] = 255 }
+            canvas.clip(to: deck)
             RoomDetail.draw(ship: ship, origin: (ox, oy), paint: Painter(c: c, pal: pal, lw: 1))
             canvas.unclip()
+            RoomDetail.bevel(deck, canvas: canvas, pal: pal)
         }
 
         // rivets along the bevel
@@ -402,9 +416,16 @@ public enum HullGenerator {
     }
 
     /// Fins on one side (side −1 = top, +1 = bottom). Returns the emblem position.
-    static func drawFins(_ style: Int, finX: Double, finLen: Double, edge: Double, side: Double, look: HullLook, paint: Painter) -> CGPoint {
+    /// How far each wing's root runs along the hull, as a multiple of its length.
+    static func finRootFactor(_ style: Int) -> Double {
+        switch style { case 3: return 1.25; case 1, 4: return 0.92; case 2: return 1.08; default: return 1.0 }   // full reach (tip included)
+    }
+
+    static func drawFins(_ style: Int, finX: Double, finLen: Double, edge: Double, side: Double, span: Double = 1,
+                         look: HullLook, paint: Painter) -> CGPoint {
         let pal = paint.pal, c = paint.c
-        func P(_ x: Double, _ d: Double) -> CGPoint { CGPoint(x: x, y: edge + side * d) }   // d > 0 = outward
+        // d > 0 = outward; outward distances scale with span, the overlap into the hull (d < 0) doesn't
+        func P(_ x: Double, _ d: Double) -> CGPoint { CGPoint(x: x, y: edge + side * (d > 0 ? d * span : d)) }
         var center = P(finX + finLen * 0.32, 24)
         func vent(_ x: Double, _ d: Double) {
             guard look.greebles != .none else { return }
@@ -448,9 +469,9 @@ public enum HullGenerator {
             center = P(finX + finLen * 0.3, 30)
             vent(finX + finLen * 0.5, 12)
         case 4: // radiator panels on struts
-            let strut = CGRect(x: finX + finLen * 0.38, y: min(P(0, -6).y, P(0, 24).y), width: 10, height: 30)
+            let strut = CGRect(x: finX + finLen * 0.38, y: min(P(0, -6).y, P(0, 24).y), width: 10, height: abs(P(0, 24).y - P(0, -6).y))
             paint.shaded(strut, radius: 2, base: pal.dark)
-            let pr = CGRect(x: finX + finLen * 0.05, y: min(P(0, 20).y, P(0, 52).y), width: finLen * 0.85, height: 32)
+            let pr = CGRect(x: finX + finLen * 0.05, y: min(P(0, 20).y, P(0, 52).y), width: finLen * 0.85, height: abs(P(0, 52).y - P(0, 20).y))
             paint.shaded(pr, radius: 3, base: pal.mid)
             c.saveGState(); c.clip(to: pr.insetBy(dx: 3, dy: 3))
             var x = pr.minX + 5

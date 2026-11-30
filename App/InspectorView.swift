@@ -448,6 +448,19 @@ struct HullPane: View {
         Section {
             partPicker("Nose", Self.noseNames, p.nose) { var q = p; q.nose = $0; set(q) }
             partPicker("Fins", Self.finNames, p.fins) { var q = p; q.fins = $0; set(q) }
+            VStack(alignment: .leading, spacing: 2) {
+                Slider(value: Binding(get: { p.finLength }, set: { var q = p; q.finLength = $0; set(q) }), in: 0.4...2.0, step: 0.05) {
+                    Text("Wing length \(Int(p.finLength * 100))%").monospacedDigit()
+                }
+                Slider(value: Binding(get: { p.finSpan }, set: { var q = p; q.finSpan = $0; set(q) }), in: 0.4...2.5, step: 0.05) {
+                    Text("Wing span \(Int(p.finSpan * 100))%").monospacedDigit()
+                }
+                Slider(value: Binding(get: { p.finPosition }, set: { var q = p; q.finPosition = $0; set(q) }), in: 0...0.85, step: 0.01) {
+                    Text("Wing position \(Int(p.finPosition * 100))%").monospacedDigit()
+                }
+                Text("Wings always fit the stretch of hull edge they sit on — they shorten rather than overhang a notch or open space.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             partPicker("Weapon pods", Self.podNames, p.pods) { var q = p; q.pods = $0; set(q) }
             Button {
                 var g = SystemRandomNumberGenerator()

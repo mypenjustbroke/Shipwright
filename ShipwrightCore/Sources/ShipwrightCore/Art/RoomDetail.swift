@@ -15,10 +15,12 @@ enum RoomDetail {
         let pal = paint.pal
 
         // 1) deck plates with bevels and seams, tone varies a little per room
-        for (i, r) in ship.rooms.enumerated() {
-            let rr = rect(r).insetBy(dx: 1, dy: 1)
-            let tone = i % 3 == 0 ? pal.mid : (i % 3 == 1 ? pal.mid.mix(pal.light, 0.15) : pal.mid.mix(pal.dark, 0.12))
-            plate(rr, tone, paint)
+        func tone(_ i: Int) -> RGB { i % 3 == 0 ? pal.mid : (i % 3 == 1 ? pal.mid.mix(pal.light, 0.15) : pal.mid.mix(pal.dark, 0.12)) }
+        for (i, r) in ship.rooms.enumerated() {       // fills first (grown; the curved deck clip shapes them)
+            paint.c.setFillColor(tone(i).cg); paint.c.fill(rect(r).insetBy(dx: -8, dy: -8))
+        }
+        for (i, r) in ship.rooms.enumerated() {       // then seams + rivets, so no plate covers another's seam
+            plate(rect(r).insetBy(dx: 1, dy: 1), tone(i), paint)
         }
 
         // 2) conduits from empty rooms to their neighbours (drawn under the hardware)
@@ -43,9 +45,22 @@ enum RoomDetail {
 
     static func center(_ r: CGRect) -> CGPoint { CGPoint(x: r.midX, y: r.midY) }
 
+    /// A 1-px bevel that follows the deck's curved outline: lit on top/left edges, shadowed bottom/right.
+    static func bevel(_ deck: Mask, canvas: Canvas, pal: StylePalette) {
+        let W = deck.w, H = deck.h
+        let lit = pal.light.mix(RGB(255, 255, 255), 0.25), shade = pal.dark.mix(RGB(0, 0, 0), 0.25), line = pal.outline
+        for y in 0..<H { for x in 0..<W where deck.on(x, y) {
+            let up = !deck.on(x, y - 1), down = !deck.on(x, y + 1), left = !deck.on(x - 1, y), right = !deck.on(x + 1, y)
+            guard up || down || left || right else { continue }
+            canvas.set(x, y, line)                                   // crisp outline around the deck
+            if up || left { canvas.set(x + (left ? 1 : 0), y + (up ? 1 : 0), lit) }
+            if down || right { canvas.set(x - (right ? 1 : 0), y - (down ? 1 : 0), shade) }
+        } }
+    }
+
     static func plate(_ r: CGRect, _ base: RGB, _ p: Painter) {
         let c = p.c
-        c.setFillColor(base.cg); c.fill(r)
+        // seams only on interior room boundaries (light/dark pair); the deck clip hides the outer ones
         c.setFillColor(base.mix(RGB(255, 255, 255), 0.22).cg)
         c.fill(CGRect(x: r.minX, y: r.minY, width: r.width, height: 1)); c.fill(CGRect(x: r.minX, y: r.minY, width: 1, height: r.height))
         c.setFillColor(base.mix(RGB(0, 0, 0), 0.28).cg)
