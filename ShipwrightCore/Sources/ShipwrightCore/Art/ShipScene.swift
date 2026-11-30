@@ -10,6 +10,18 @@ public struct ShipScene {
     public let slideDistance: Int
     /// Fixed frame that fits the ship, extended weapons and shield bubble.
     public let frame: CGRect
+    /// For animated thrust: the hull without baked plumes, plus nozzle mouths and glow colour.
+    public let thrustHull: (image: CGImage, x: Int, y: Int)?
+    public let nozzles: [(x: Double, y: Double, r: Double)]
+    public let glow: RGB
+    public let enginesPower: Int
+    public let plumeLength: Double
+
+    public struct Thrust: Equatable {
+        public var power: Int      // Engines level 1…8 (drives length + brightness)
+        public var phase: Int      // animation frame
+        public init(power: Int, phase: Int) { self.power = power; self.phase = phase }
+    }
 
     public init?(ship: Ship, catalog: GameCatalog?, slideDistance: Int = WeaponPreview.defaultSlideDistance) {
         guard let art = ArtRenderer.render(ship, catalog: catalog) else { return nil }
@@ -29,8 +41,29 @@ public struct ShipScene {
         for (a, m) in ws { f = f.union(WeaponPreview.weaponRect(a, mount: m, extended: true, slideDistance: slideDistance)) }
         f = f.union(CGRect(x: ellipseCenter.x - CGFloat(art.ellipse.a), y: ellipseCenter.y - CGFloat(art.ellipse.b),
                            width: CGFloat(art.ellipse.a * 2), height: CGFloat(art.ellipse.b * 2)))
+        // animated-thrust variant (generated hulls only)
+        enginesPower = ship.systems.first { $0.kind == .engines }?.power ?? 2
+        if case .generated(var p) = ship.art {
+            plumeLength = Exhaust.baseLength(p.plume == .none ? .light : p.plume)
+            var g = RGB(hex: HullGenerator.paletteHexes(p.style).glow) ?? RGB(255, 180, 90)
+            if let o = RGB(hex: p.look.glowHex) { g = o }
+            glow = g
+            p.plume = .none
+            var t = ship; t.art = .generated(p)
+            if let h = HullGenerator.generate(t, footprints: ArtRenderer.footprints(t, catalog: catalog)) {
+                thrustHull = (h.image, h.x, h.y); nozzles = h.nozzles
+            } else { thrustHull = nil; nozzles = [] }
+        } else {
+            thrustHull = nil; nozzles = []; glow = RGB(255, 180, 90); plumeLength = 0
+        }
+        for n in nozzles {   // room for the longest plume (max power, flicker)
+            let len = plumeLength * 1.45 + 6
+            f = f.union(CGRect(x: n.x - len, y: n.y - n.r * 1.4, width: len, height: n.r * 2.8))
+        }
         frame = f.insetBy(dx: -24, dy: -24).integral
     }
+
+    public var canAnimateThrust: Bool { thrustHull != nil && !nozzles.isEmpty }
 
     // MARK: exterior
 
@@ -38,7 +71,7 @@ public struct ShipScene {
 
     /// The ship from outside: no rooms or floor, weapons under the hull.
     public func exterior(weapons states: [WeaponState]? = nil, shield: Bool = false, cloak: Bool = false,
-                         background: Bool = true) -> CGImage {
+                         thrust: Thrust? = nil, background: Bool = true) -> CGImage {
         let W = Int(frame.width), H = Int(frame.height)
         let cv = Canvas(w: W, h: H)
         cv.ctx.interpolationQuality = .none
@@ -52,7 +85,19 @@ public struct ShipScene {
             let x = Double(r0.minX) + Double(r1.minX - r0.minX) * t, y = Double(r0.minY) + Double(r1.minY - r0.minY) * t
             cv.draw(w.art.transformed(for: w.mount, frame: st.frame), x: Int(x.rounded()) - ox, y: Int(y.rounded()) - oy)
         }
-        cv.draw(art.hull, x: art.hullX - ox, y: art.hullY - oy)
+        if let thrust, let th = thrustHull {
+            cv.draw(th.image, x: th.x - ox, y: th.y - oy)
+            let c = cv.ctx
+            c.saveGState(); c.setShouldAntialias(false)
+            let k = Exhaust.intensity(enginesPower: thrust.power)
+            for n in nozzles {
+                Exhaust.plume(at: n.x - Double(ox) + 2, n.y - Double(oy), radius: n.r, length: plumeLength,
+                              intensity: k, phase: thrust.phase, glow: glow, in: c)
+            }
+            c.restoreGState()
+        } else {
+            cv.draw(art.hull, x: art.hullX - ox, y: art.hullY - oy)
+        }
         if cloak { cv.draw(art.cloak, x: art.hullX + art.cloakX - ox, y: art.hullY + art.cloakY - oy) }
         if shield {
             let sx = Int(ellipseCenter.x) - art.ellipse.a - ox, sy = Int(ellipseCenter.y) - art.ellipse.b - oy

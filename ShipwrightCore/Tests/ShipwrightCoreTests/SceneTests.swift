@@ -42,3 +42,42 @@ final class SceneTests: XCTestCase {
         try PNG.encode(cv.image()).write(to: URL(fileURLWithPath: dir).appendingPathComponent("scene.png"))
     }
 }
+
+final class ThrustTests: XCTestCase {
+    func testThrustAnimatesAndScalesWithPower() throws {
+        var s = sampleShip()
+        var p = HullParams(style: .federation, tail: 4); p.plume = .light
+        s.art = .generated(p)
+        let sc = try XCTUnwrap(ShipScene(ship: s, catalog: Fixture.catalog))
+        XCTAssertTrue(sc.canAnimateThrust)
+        XCTAssertFalse(sc.nozzles.isEmpty)
+        let f0 = sc.exterior(thrust: .init(power: 3, phase: 0)), f1 = sc.exterior(thrust: .init(power: 3, phase: 5))
+        XCTAssertNotEqual(PNG.encode(f0), PNG.encode(f1))                      // flickers
+        func plumePixels(_ img: CGImage) -> Int {
+            let cv = Canvas(image: img); var n = 0
+            let glow = sc.glow
+            for i in 0..<(cv.w * cv.h) {
+                let r = Int(cv.pixels[i * 4]), g = Int(cv.pixels[i * 4 + 1]), b = Int(cv.pixels[i * 4 + 2])
+                if abs(r - Int(glow.r)) + abs(g - Int(glow.g)) + abs(b - Int(glow.b)) < 120 && r + g + b > 300 { n += 1 }
+            }
+            return n
+        }
+        XCTAssertGreaterThan(plumePixels(sc.exterior(thrust: .init(power: 8, phase: 0))),
+                             plumePixels(sc.exterior(thrust: .init(power: 1, phase: 0))))   // more power → bigger plume
+    }
+
+    func testWriteThrustPreview() throws {
+        guard let dir = ProcessInfo.processInfo.environment["SHIPWRIGHT_PREVIEW_DIR"] else { throw XCTSkip("no preview dir") }
+        var s = sampleShip()
+        var imgs: [CGImage] = []
+        for (tail, plume) in [(0, Amount.light), (4, .heavy), (3, .light), (5, .heavy)] {
+            var p = HullParams(style: .rock, tail: tail); p.plume = plume; s.art = .generated(p)
+            let sc = ShipScene(ship: s, catalog: Fixture.catalog)!
+            for power in [1, 4, 8] { imgs.append(sc.exterior(thrust: .init(power: power, phase: 2), background: true)) }
+        }
+        let w = imgs.map(\.width).max()!, h = imgs.map(\.height).max()!
+        let cv = Canvas(w: w * 3, h: h * 4)
+        for (i, im) in imgs.enumerated() { cv.draw(im, x: (i % 3) * w, y: (i / 3) * h) }
+        try PNG.encode(cv.image()).write(to: URL(fileURLWithPath: dir).appendingPathComponent("thrust.png"))
+    }
+}

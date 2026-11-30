@@ -58,6 +58,8 @@ public struct HullArt {
     public var image: CGImage
     /// Hull image top-left, in room-grid pixel space.
     public var x: Int, y: Int
+    /// Engine nozzle mouths (grid space), for animated exhaust.
+    public var nozzles: [(x: Double, y: Double, r: Double)] = []
 }
 
 /// Deterministic PRNG so flair (weathering) doesn't flicker between renders.
@@ -174,6 +176,8 @@ public enum HullGenerator {
 
         // ---- engines (behind body): single / one per prong / custom placements
         var engineBlock = CGRect.zero
+        var nozzleOut: [(x: Double, y: Double, r: Double)] = []
+        let thrust = Exhaust.intensity(for: ship)
         let escale = max(0.5, min(1.8, params.engineScale))
         var anchors: [(x: Double, cy: Double, hh: Double)] = []
         switch params.engineLayout {
@@ -194,8 +198,10 @@ public enum HullGenerator {
             }
         }
         for (k, a) in anchors.enumerated() {
-            let r = drawEngine(params.tail, backX: a.x, cy: a.cy, hh: a.hh, plume: params.plume, look: look, pal: pal, in: c)
-            if k == 0 { engineBlock = r }
+            let r = drawEngine(params.tail, backX: a.x, cy: a.cy, hh: a.hh, plume: params.plume, look: look, pal: pal,
+                               intensity: thrust, in: c)
+            if k == 0 { engineBlock = r.bounds }
+            nozzleOut += r.nozzles.map { ($0.x + Double(ox), $0.y + Double(oy), $0.r) }
         }
 
         // ---- nose
@@ -366,7 +372,7 @@ public enum HullGenerator {
         let x0 = max(0, ab.minX - pad), y0 = max(0, ab.minY - pad)
         let x1 = min(W, ab.maxX + pad + 1), y1 = min(H, ab.maxY + pad + 1)
         let img = finalCanvas.cropped(x0, y0, x1 - x0, y1 - y0)
-        return HullArt(image: img, x: x0 + ox, y: y0 + oy)
+        return HullArt(image: img, x: x0 + ox, y: y0 + oy, nozzles: nozzleOut)
     }
 
 
@@ -399,7 +405,12 @@ public enum HullGenerator {
     /// Draws one engine joined to the hull at `backX`, centred on `cy`, `hh` = half-height. Returns its bounds.
     @discardableResult
     static func drawEngine(_ style: Int, backX: Double, cy: Double, hh: Double, plume: Amount,
-                           look: HullLook, pal: StylePalette, in c: CGContext) -> CGRect {
+                           look: HullLook, pal: StylePalette, intensity: Double = 0.45,
+                           in c: CGContext) -> (bounds: CGRect, nozzles: [(x: Double, y: Double, r: Double)]) {
+        func throat(_ r: CGRect, outline: Bool = true) {
+            Exhaust.throat(r, glow: pal.glow, outline: outline ? pal.outline : nil, lineWidth: CGFloat(max(1, min(3, look.outline))),
+                           intensity: intensity, in: c)
+        }
         func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
         let ol = pal.outline.cg
         let lw = CGFloat(max(1, min(3, look.outline)))
@@ -414,7 +425,7 @@ public enum HullGenerator {
             for k in 0..<3 {
                 let ny = cy + (Double(k) - 1) * hh * 0.6, rr = min(14, hh * 0.26)
                 c.fillEllipse(CGRect(x: tx - 66, y: ny - rr, width: 22, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
-                c.fillEllipse(CGRect(x: tx - 63, y: ny - rr * 0.6, width: 10, height: rr * 1.2), pal.glow.cg)
+                throat(CGRect(x: tx - 64, y: ny - rr * 0.7, width: 12, height: rr * 1.4), outline: false)
                 nozzles.append((tx - 66, ny, rr))
             }
         case 1: // twin nacelles
@@ -424,7 +435,7 @@ public enum HullGenerator {
                 bounds = bounds == .zero ? r : bounds.union(r)
                 c.fillRounded(r, radius: 14, pal.mid.cg, stroke: ol, width: lw)
                 c.strokeLine([P(tx - 40, ny - 9), P(tx + 50, ny - 9)], pal.light.cg, width: 2)
-                c.fillEllipse(CGRect(x: tx - 86, y: ny - 9, width: 10, height: 18), pal.glow.cg, stroke: ol, width: lw)
+                throat(CGRect(x: tx - 87, y: ny - 10, width: 12, height: 20))
                 if look.greebles == .heavy {
                     for k in 0..<3 { c.fillRounded(CGRect(x: tx - 30 + Double(k) * 22, y: ny + 3, width: 14, height: 5), radius: 1, pal.dark.cg) }
                 }
@@ -435,7 +446,7 @@ public enum HullGenerator {
             let r = CGRect(x: tx - 62, y: cy - ry, width: 50, height: ry * 2)
             bounds = r
             c.fillEllipse(r, pal.dark.cg, stroke: ol, width: lw)
-            c.fillEllipse(r.insetBy(dx: 10, dy: 12), pal.glow.cg, stroke: ol, width: lw)
+            throat(r.insetBy(dx: 10, dy: 12))
             c.fillRounded(CGRect(x: tx - 40, y: cy - 10, width: 60, height: 20), radius: 4, pal.mid.cg, stroke: ol, width: lw)
             nozzles.append((tx - 62, cy, ry * 0.6))
         case 3: // single bell thruster
@@ -446,7 +457,7 @@ public enum HullGenerator {
             let bell = [P(tx - 24, cy - h * 0.5), P(tx - 58, cy - h * 0.95), P(tx - 58, cy + h * 0.95), P(tx - 24, cy + h * 0.5)]
             c.fillPolygon(bell, pal.dark.cg, stroke: ol, width: lw)
             for k in 1...2 { let x = tx - 24 - Double(k) * 11; c.strokeLine([P(x, cy - h * (0.5 + 0.15 * Double(k))), P(x, cy + h * (0.5 + 0.15 * Double(k)))], pal.mid.cg, width: 1) }
-            c.fillEllipse(CGRect(x: tx - 62, y: cy - h * 0.85, width: 10, height: h * 1.7), pal.glow.cg, stroke: ol, width: lw)
+            throat(CGRect(x: tx - 63, y: cy - h * 0.88, width: 12, height: h * 1.76))
             bounds = housing.union(CGRect(x: tx - 62, y: cy - h * 0.95, width: 40, height: h * 1.9))
             nozzles.append((tx - 62, cy, h * 0.8))
         case 4: // ion drive: long cylinder with glowing rings
@@ -460,7 +471,7 @@ public enum HullGenerator {
                 c.fillRounded(CGRect(x: x, y: cy - h - 2, width: 6, height: h * 2 + 4), radius: 2, pal.dark.cg, stroke: ol, width: 1)
                 c.fillRounded(CGRect(x: x + 2, y: cy - h + 2, width: 2, height: h * 2 - 4), radius: 1, pal.glow.cg)
             }
-            c.fillEllipse(CGRect(x: r.minX - 4, y: cy - h * 0.8, width: 10, height: h * 1.6), pal.glow.cg, stroke: ol, width: lw)
+            throat(CGRect(x: r.minX - 5, y: cy - h * 0.82, width: 12, height: h * 1.64))
             nozzles.append((r.minX - 4, cy, h * 0.75))
         default: // quad cluster
             let r = CGRect(x: tx - 50, y: cy - hh * 0.9, width: 66, height: hh * 1.8)
@@ -470,22 +481,20 @@ public enum HullGenerator {
             for row in [-1.0, 1.0] { for col in [0.0, 1.0] {
                 let nx = tx - 58 + col * 10, ny = cy + row * hh * 0.45
                 c.fillEllipse(CGRect(x: nx, y: ny - rr, width: 18, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
-                c.fillEllipse(CGRect(x: nx + 2, y: ny - rr * 0.55, width: 8, height: rr * 1.1), pal.glow.cg)
+                throat(CGRect(x: nx + 1, y: ny - rr * 0.62, width: 10, height: rr * 1.24), outline: false)
                 if col == 0 { nozzles.append((nx, ny, rr)) }
             } }
         }
-        // exhaust plumes (solid, stepped — reads as pixel art)
+        // exhaust plumes (static, baked into the hull image)
         if plume != .none {
-            let len = plume == .heavy ? 34.0 : 18.0
             for n in nozzles {
-                let outer = [P(n.x + 2, n.y - n.r * 0.8), P(n.x - len, n.y), P(n.x + 2, n.y + n.r * 0.8)]
-                c.fillPolygon(outer, pal.glow.mix(RGB(255, 255, 255), 0.1).cg)
-                let inner = [P(n.x + 2, n.y - n.r * 0.4), P(n.x - len * 0.55, n.y), P(n.x + 2, n.y + n.r * 0.4)]
-                c.fillPolygon(inner, pal.glow.mix(RGB(255, 255, 255), 0.6).cg)
-                bounds = bounds.union(CGRect(x: n.x - len, y: n.y - n.r, width: len, height: n.r * 2))
+                Exhaust.plume(at: n.x + 2, n.y, radius: n.r, length: Exhaust.baseLength(plume), intensity: intensity,
+                              phase: 0, glow: pal.glow, in: c)
+                let len = Exhaust.baseLength(plume) * 1.4
+                bounds = bounds.union(CGRect(x: n.x - len, y: n.y - n.r * 1.2, width: len, height: n.r * 2.4))
             }
         }
-        return bounds
+        return (bounds, nozzles)
     }
 
     // MARK: flair helpers

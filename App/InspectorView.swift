@@ -440,7 +440,7 @@ struct HullPane: View {
             Slider(value: Binding(get: { p.engineScale }, set: { var q = p; q.engineScale = $0; set(q) }), in: 0.5...1.8, step: 0.05) {
                 Text("Size \(Int(p.engineScale * 100))%")
             }
-            Picker("Exhaust plume", selection: Binding(get: { p.plume }, set: { var q = p; q.plume = $0; set(q) })) {
+            Picker("Baked exhaust plume", selection: Binding(get: { p.plume }, set: { var q = p; q.plume = $0; set(q) })) {
                 Text("Off").tag(Amount.none); Text("Short").tag(Amount.light); Text("Long").tag(Amount.heavy)
             }
             .pickerStyle(.segmented)

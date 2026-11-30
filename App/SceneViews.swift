@@ -63,6 +63,10 @@ struct ExteriorView: View {
     @State private var showShield = false
     @State private var showCloak = false
     @State private var loop = false
+    @State private var thrustOn = true
+    @State private var power: Double = 0          // 0 = use the ship's Engines level
+    @State private var thrustFrames: [CGImage] = []
+    @State private var thrustStart = Date()
     @State private var frames: [CGImage] = []
     @State private var playStart: Date?
     @State private var still: CGImage?
@@ -73,6 +77,8 @@ struct ExteriorView: View {
                 Color(red: 0.05, green: 0.06, blue: 0.1)
                 if let start = playStart, !frames.isEmpty {
                     FramePlayer(frames: frames, fps: 12, loop: loop, start: start, zoom: zoom)
+                } else if thrustOn, !thrustFrames.isEmpty {
+                    FramePlayer(frames: thrustFrames, fps: 12, loop: true, start: thrustStart, zoom: zoom)
                 } else if let still {
                     SceneImage(image: still, zoom: zoom)
                 } else {
@@ -85,14 +91,25 @@ struct ExteriorView: View {
                     Label(playStart == nil ? "Animate Weapons" : "Replay", systemImage: "play.fill")
                 }
                 .disabled(model.scene?.weapons.isEmpty ?? true)
-                if playStart != nil { Button("Stop") { playStart = nil } }
+                .fixedSize()
+                if playStart != nil { Button("Stop") { playStart = nil }.fixedSize() }
                 Toggle("Loop", isOn: $loop)
                 Divider().frame(height: 16)
                 Toggle("Shield bubble", isOn: $showShield)
                 Toggle("Cloaked", isOn: $showCloak)
+                Divider().frame(height: 16)
+                Toggle("Animate thrust", isOn: $thrustOn)
+                    .disabled(!(model.scene?.canAnimateThrust ?? false))
+                    .help(model.scene?.canAnimateThrust == false ? "Thrust animation needs a generated hull" : "Flickering exhaust; brighter and longer with more engine power")
+                if thrustOn, let sc = model.scene, sc.canAnimateThrust {
+                    Text("Engines \(enginePower(sc))").monospacedDigit().font(.caption)
+                    Slider(value: Binding(get: { Double(enginePower(sc)) }, set: { power = $0 }), in: 1...8, step: 1)
+                        .frame(width: 110)
+                        .help("Preview only — the exported hull uses the ship's starting Engines level")
+                }
                 Spacer()
-                Text("Exterior: how the ship looks in game, rooms hidden. Weapons slide out, charge, fire and retract.")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Text("Thrust animation is a preview — in game FTL shows the hull's baked-in exhaust.")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
         }
@@ -100,6 +117,8 @@ struct ExteriorView: View {
         .onChange(of: model.scene?.frame) { _, _ in refresh() }
         .onChange(of: showShield) { _, _ in refresh() }
         .onChange(of: showCloak) { _, _ in refresh() }
+        .onChange(of: thrustOn) { _, _ in refresh() }
+        .onChange(of: power) { _, _ in refresh() }
         .onChange(of: animateToken) { _, _ in animate() }
         .onAppear { if animateToken > 0 { pendingAnimate = true } }
     }
@@ -108,19 +127,35 @@ struct ExteriorView: View {
 
     private struct ExteriorKey: Hashable { var ship: Ship; var slide: Int; var catalog: Bool }
 
+    private func enginePower(_ sc: ShipScene) -> Int { power > 0 ? Int(power) : sc.enginesPower }
+
+    private var thrust: Bool { thrustOn && (model.scene?.canAnimateThrust ?? false) }
+
     private func refresh() {
         guard let sc = model.scene else { return }
         let sh = showShield, cl = showCloak
         still = sc.exterior(shield: sh, cloak: cl)
+        if thrust {
+            let pw = enginePower(sc)
+            Task {
+                let f = await Task.detached(priority: .userInitiated) {
+                    (0..<24).map { sc.exterior(shield: sh, cloak: cl, thrust: .init(power: pw, phase: $0)) }
+                }.value
+                thrustFrames = f
+            }
+        } else { thrustFrames = [] }
         if playStart != nil || pendingAnimate { pendingAnimate = false; animate() }
     }
 
     private func animate() {
         guard let sc = model.scene else { pendingAnimate = true; return }
         let sh = showShield, cl = showCloak
+        let th = thrust, pw = enginePower(sc)
         Task {
             let f = await Task.detached(priority: .userInitiated) {
-                sc.weaponAnimation().map { sc.exterior(weapons: $0, shield: sh, cloak: cl) }
+                sc.weaponAnimation().enumerated().map { i, st in
+                    sc.exterior(weapons: st, shield: sh, cloak: cl, thrust: th ? .init(power: pw, phase: i) : nil)
+                }
             }.value
             frames = f
             playStart = Date()
