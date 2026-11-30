@@ -312,9 +312,9 @@ public struct HullLook: Codable, Hashable, Sendable {
     }
 }
 
-/// The fixed hull kit: 11 styles × 3 noses × 6 engine styles × 3 fins × 3 pods = 1,782 base looks.
+/// The fixed hull kit: 11 styles × 6 noses × 6 engine styles × 6 fins × 6 pods = 14,256 base looks.
 public struct HullParams: Codable, Hashable, Sendable {
-    public static let noseCount = 3, tailCount = 6, finCount = 3, podCount = 3
+    public static let noseCount = 6, tailCount = 6, finCount = 6, podCount = 6
     public static var combinations: Int { HullStyle.allCases.count * noseCount * tailCount * finCount * podCount }
 
     public var style: HullStyle

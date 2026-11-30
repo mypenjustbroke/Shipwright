@@ -155,6 +155,7 @@ public enum HullGenerator {
         func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
 
         // ---- fins (behind body)
+        let paint = Painter(c: c, pal: pal, lw: lw)
         let finX = backX + bodyLen * 0.12
         let finExtent = columnExtent(Int(finX + bodyLen * 0.12)) ?? (bb.minY, bb.maxY)
         let topY = Double(finExtent.top) + 4, botY = Double(finExtent.bottom) - 4
@@ -162,22 +163,7 @@ public enum HullGenerator {
         var finCenters: [CGPoint] = []
         for side in [-1.0, 1.0] {
             let edge = side < 0 ? topY : botY
-            func fy(_ d: Double) -> Double { edge + side * d }
-            var pts: [CGPoint]
-            switch params.fins {
-            case 0: pts = [P(finX, fy(-8)), P(finX + finLen, fy(-8)), P(finX + finLen * 0.45, fy(52)), P(finX + finLen * 0.18, fy(52)), P(finX - 6, fy(20))]
-            case 1: pts = [P(finX, fy(-8)), P(finX + finLen * 0.9, fy(-8)), P(finX + finLen * 0.8, fy(30)), P(finX + finLen * 0.1, fy(34))]
-            default: pts = [P(finX, fy(-8)), P(finX + finLen * 0.85, fy(-8)), P(finX + finLen * 1.05, fy(46)), P(finX + finLen * 0.78, fy(50)), P(finX + 10, fy(14))]
-            }
-            c.fillPolygon(pts, pal.dark.cg, stroke: ol, width: lw)
-            let a = pts[2], b = pts[3]
-            c.strokeLine([P(a.x, a.y - side * 4), P(b.x, b.y - side * 4)], pal.accent.cg, width: 3)
-            finCenters.append(CGPoint(x: finX + finLen * 0.32, y: fy(24)))
-            if look.greebles != .none {
-                let vx = finX + finLen * 0.05, vy = fy(look.greebles == .heavy ? 34 : 10)
-                c.fillRounded(CGRect(x: vx, y: vy - 4, width: 22, height: 8), radius: 1, pal.dark.mix(RGB(0, 0, 0), 0.35).cg)
-                for k in 0..<4 { c.strokeLine([P(vx + 3 + Double(k) * 5, vy - 3), P(vx + 3 + Double(k) * 5, vy + 3)], pal.mid.cg, width: 1) }
-            }
+            finCenters.append(drawFins(params.fins, finX: finX, finLen: finLen, edge: edge, side: side, look: look, paint: paint))
         }
 
         // ---- engines (behind body): single / one per prong / custom placements
@@ -211,27 +197,7 @@ public enum HullGenerator {
         }
 
         // ---- nose
-        let nx = frontX - 14
-        switch params.nose {
-        case 0:
-            let len = frontHH * 1.4 + 34
-            c.fillPolygon([P(nx, frontCY - frontHH * 0.85), P(nx + len, frontCY), P(nx, frontCY + frontHH * 0.85)], pal.mid.cg, stroke: ol, width: lw)
-            c.strokeLine([P(nx + 10, frontCY - frontHH * 0.55), P(nx + len - 8, frontCY)], pal.accent.cg, width: 2)
-        case 1:
-            let len = frontHH * 0.9 + 22
-            c.fillPolygon([P(nx, frontCY - frontHH * 0.95), P(nx + len * 0.6, frontCY - frontHH * 0.75),
-                           P(nx + len, frontCY - frontHH * 0.3), P(nx + len, frontCY + frontHH * 0.3),
-                           P(nx + len * 0.6, frontCY + frontHH * 0.75), P(nx, frontCY + frontHH * 0.95)], pal.mid.cg, stroke: ol, width: lw)
-            c.strokeLine([P(nx + len * 0.6, frontCY - frontHH * 0.75), P(nx + len * 0.6, frontCY + frontHH * 0.75)], pal.dark.cg, width: 2)
-        default:
-            let len = frontHH * 1.2 + 40
-            for side in [-1.0, 1.0] {
-                c.fillPolygon([P(nx, frontCY + side * frontHH), P(nx + len, frontCY + side * frontHH * 0.5),
-                               P(nx + len * 0.85, frontCY + side * frontHH * 0.2), P(nx, frontCY + side * frontHH * 0.15)],
-                              pal.mid.cg, stroke: ol, width: lw)
-            }
-            c.fillEllipse(CGRect(x: nx + len * 0.3, y: frontCY - 9, width: 18, height: 18), pal.glow.cg(alpha: 0.8), stroke: ol, width: lw)
-        }
+        drawNose(params.nose, nx: frontX - 14, cy: frontCY, hh: frontHH, paint: paint)
 
         // ---- body fill, shading, bevel, accents, seams
         let parts = canvas.alphaMask().thresholded(1)
@@ -313,8 +279,8 @@ public enum HullGenerator {
         } }
         _ = field
 
-        // ---- canopy
-        if params.nose != 2 {
+        // ---- canopy (noses 0–1; the others carry their own sensors/glazing)
+        if params.nose == 0 || params.nose == 1 {
             let cpx = frontX + 16
             c.fillPolygon([P(cpx - 22, frontCY - 10), P(cpx + 2, frontCY - 6), P(cpx + 10, frontCY),
                            P(cpx + 2, frontCY + 6), P(cpx - 22, frontCY + 10)], pal.glass.cg, stroke: ol, width: 1.5)
@@ -349,23 +315,7 @@ public enum HullGenerator {
             let up = my < mid   // top-half mount → weapon sits above it
             let len = max(20, fp.width * 0.7)
             let hullSide = up ? 1.0 : -1.0
-            switch params.pods {
-            case 0: // turret pad under the weapon's base
-                let r = CGRect(x: fp.minX + 2, y: my - 4, width: len, height: 9)
-                c.fillRounded(r, radius: 3, pal.dark.cg, stroke: ol, width: lw)
-                c.strokeLine([P(r.minX + 4, r.midY), P(r.maxX - 4, r.midY)], pal.accentDark.cg, width: 2)
-            case 1: // pylon pod joined to the hull
-                let r = CGRect(x: fp.minX, y: up ? my - 2 : my - 7, width: len + 6, height: 9)
-                c.strokeLine([P(r.midX, r.midY), P(r.midX, r.midY + hullSide * 16)], pal.dark.cg, width: 6)
-                c.strokeLine([P(r.midX, r.midY), P(r.midX, r.midY + hullSide * 16)], ol, width: 1)
-                c.fillRounded(r, radius: 4.5, pal.mid.cg, stroke: ol, width: lw)
-                c.strokeLine([P(r.minX + 5, r.midY - 1.5), P(r.maxX - 5, r.midY - 1.5)], pal.light.cg, width: 1.5)
-            default: // rail cradle wrapping the weapon's rear half
-                let r = CGRect(x: fp.minX - 4, y: fp.minY - 3, width: fp.width * 0.55, height: fp.height + 6)
-                c.fillRounded(r, radius: 3, pal.dark.cg, stroke: ol, width: lw)
-                let ly = up ? r.maxY - 3 : r.minY + 3
-                c.strokeLine([P(r.minX + 3, ly), P(r.maxX - 3, ly)], pal.accent.cg, width: 2)
-            }
+            drawPod(params.pods, footprint: fp, mountY: my, up: up, len: len, hullSide: hullSide, paint: paint)
         }
 
         // ---- pixel-art pass
@@ -381,6 +331,269 @@ public enum HullGenerator {
         return HullArt(image: img, x: x0 + ox, y: y0 + oy, nozzles: nozzleOut)
     }
 
+
+
+    // MARK: shaded parts
+
+    /// Small toolkit for detailed, top-lit pixel-art parts.
+    struct Painter {
+        let c: CGContext
+        let pal: StylePalette
+        let lw: CGFloat
+        var ol: CGColor { pal.outline.cg }
+
+        func path(_ pts: [CGPoint]) -> CGPath {
+            let p = CGMutablePath(); p.addLines(between: pts); p.closeSubpath(); return p
+        }
+
+        /// Fill a shape with lit top band, base, shadowed bottom band, then outline.
+        func shaded(_ shape: CGPath, base: RGB) {
+            let bb = shape.boundingBox
+            c.saveGState(); c.addPath(shape); c.clip()
+            c.setFillColor(base.cg); c.fill(bb)
+            c.setFillColor(base.mix(RGB(255, 255, 255), 0.3).cg)
+            c.fill(CGRect(x: bb.minX, y: bb.minY, width: bb.width, height: max(2, bb.height * 0.22)))
+            c.setFillColor(base.mix(RGB(0, 0, 0), 0.3).cg)
+            c.fill(CGRect(x: bb.minX, y: bb.maxY - max(2, bb.height * 0.25), width: bb.width, height: max(2, bb.height * 0.25)))
+            c.restoreGState()
+            c.addPath(shape); c.setStrokeColor(ol); c.setLineWidth(lw); c.setLineJoin(.round); c.strokePath()
+        }
+        func shaded(_ pts: [CGPoint], base: RGB) { shaded(path(pts), base: base) }
+        func shaded(_ r: CGRect, radius: CGFloat, base: RGB) {
+            shaded(CGPath(roundedRect: r, cornerWidth: radius, cornerHeight: radius, transform: nil), base: base)
+        }
+
+        /// A plate seam: dark line with a 1-px highlight beside it, clipped to a shape.
+        func seam(_ a: CGPoint, _ b: CGPoint, base: RGB, clip: CGPath? = nil) {
+            c.saveGState()
+            if let clip { c.addPath(clip); c.clip() }
+            c.strokeLine([a, b], base.mix(RGB(0, 0, 0), 0.4).cg, width: 1)
+            c.strokeLine([CGPoint(x: a.x + 1, y: a.y + 1), CGPoint(x: b.x + 1, y: b.y + 1)], base.mix(RGB(255, 255, 255), 0.3).cg, width: 1)
+            c.restoreGState()
+        }
+
+        /// A row of 1-px rivets between two points.
+        func rivets(_ a: CGPoint, _ b: CGPoint, every: Double = 7, base: RGB) {
+            let d = hypot(b.x - a.x, b.y - a.y)
+            guard d > 2 else { return }
+            c.setFillColor(base.mix(RGB(0, 0, 0), 0.5).cg)
+            var t = every / 2
+            while t < Double(d) {
+                let x = a.x + (b.x - a.x) * t / d, y = a.y + (b.y - a.y) * t / d
+                c.fill(CGRect(x: x.rounded(), y: y.rounded(), width: 1, height: 1))
+                t += every
+            }
+        }
+
+        /// A small glowing light (nav light / sensor).
+        func light(_ p: CGPoint, _ col: RGB, size: Double = 3) {
+            c.setFillColor(col.mix(RGB(0, 0, 0), 0.3).cg)
+            c.fill(CGRect(x: p.x - size / 2 - 1, y: p.y - size / 2 - 1, width: size + 2, height: size + 2))
+            c.setFillColor(col.mix(RGB(255, 255, 255), 0.4).cg)
+            c.fill(CGRect(x: p.x - size / 2, y: p.y - size / 2, width: size, height: size))
+        }
+    }
+
+    /// Fins on one side (side −1 = top, +1 = bottom). Returns the emblem position.
+    static func drawFins(_ style: Int, finX: Double, finLen: Double, edge: Double, side: Double, look: HullLook, paint: Painter) -> CGPoint {
+        let pal = paint.pal, c = paint.c
+        func P(_ x: Double, _ d: Double) -> CGPoint { CGPoint(x: x, y: edge + side * d) }   // d > 0 = outward
+        var center = P(finX + finLen * 0.32, 24)
+        func vent(_ x: Double, _ d: Double) {
+            guard look.greebles != .none else { return }
+            let p = P(x, d)
+            c.fillRounded(CGRect(x: p.x, y: p.y - 4, width: 22, height: 8), radius: 1, pal.dark.mix(RGB(0, 0, 0), 0.35).cg)
+            for k in 0..<4 { c.strokeLine([CGPoint(x: p.x + 3 + Double(k) * 5, y: p.y - 3), CGPoint(x: p.x + 3 + Double(k) * 5, y: p.y + 3)], pal.mid.cg, width: 1) }
+        }
+        switch style {
+        case 0: // swept
+            let pts = [P(finX, -8), P(finX + finLen, -8), P(finX + finLen * 0.45, 52), P(finX + finLen * 0.18, 52), P(finX - 6, 20)]
+            paint.shaded(pts, base: pal.dark)
+            paint.seam(P(finX + finLen * 0.1, 8), P(finX + finLen * 0.78, 8), base: pal.dark, clip: paint.path(pts))
+            paint.rivets(P(finX + 4, 2), P(finX + finLen * 0.85, 2), base: pal.dark)
+            c.strokeLine([P(finX + finLen * 0.45, 48), P(finX + finLen * 0.18, 48)], pal.accent.cg, width: 3)
+            vent(finX + finLen * 0.05, look.greebles == .heavy ? 34 : 18)
+        case 1: // stubby wings with nav lights
+            let pts = [P(finX, -8), P(finX + finLen * 0.9, -8), P(finX + finLen * 0.8, 30), P(finX + finLen * 0.1, 34)]
+            paint.shaded(pts, base: pal.dark)
+            paint.seam(P(finX + finLen * 0.45, -6), P(finX + finLen * 0.42, 32), base: pal.dark, clip: paint.path(pts))
+            paint.rivets(P(finX + 6, 4), P(finX + finLen * 0.8, 4), base: pal.dark)
+            c.strokeLine([P(finX + finLen * 0.12, 30), P(finX + finLen * 0.78, 27)], pal.accent.cg, width: 3)
+            paint.light(P(finX + finLen * 0.8, 24), pal.glow)
+            center = P(finX + finLen * 0.25, 16)
+            vent(finX + finLen * 0.5, 12)
+        case 2: // forward-swept
+            let pts = [P(finX, -8), P(finX + finLen * 0.85, -8), P(finX + finLen * 1.05, 46), P(finX + finLen * 0.78, 50), P(finX + 10, 14)]
+            paint.shaded(pts, base: pal.dark)
+            paint.seam(P(finX + finLen * 0.3, 4), P(finX + finLen * 0.92, 36), base: pal.dark, clip: paint.path(pts))
+            paint.rivets(P(finX + 10, 2), P(finX + finLen * 0.8, 2), base: pal.dark)
+            c.strokeLine([P(finX + finLen * 1.02, 43), P(finX + finLen * 0.8, 46)], pal.accent.cg, width: 3)
+            center = P(finX + finLen * 0.5, 20)
+            vent(finX + finLen * 0.1, 8)
+        case 3: // delta wing
+            let pts = [P(finX - 6, -8), P(finX + finLen * 1.25, -8), P(finX + finLen * 0.12, 64), P(finX - 12, 44)]
+            paint.shaded(pts, base: pal.dark)
+            paint.seam(P(finX + finLen * 0.15, 6), P(finX + finLen * 0.95, 6), base: pal.dark, clip: paint.path(pts))
+            paint.seam(P(finX + finLen * 0.1, 22), P(finX + finLen * 0.6, 22), base: pal.dark, clip: paint.path(pts))
+            c.strokeLine([P(finX + finLen * 1.2, -4), P(finX + finLen * 0.14, 60)], pal.accent.cg, width: 2)   // leading edge
+            paint.rivets(P(finX, 2), P(finX + finLen * 1.1, 2), base: pal.dark)
+            paint.light(P(finX + finLen * 0.12, 58), pal.glow)
+            center = P(finX + finLen * 0.3, 30)
+            vent(finX + finLen * 0.5, 12)
+        case 4: // radiator panels on struts
+            let strut = CGRect(x: finX + finLen * 0.38, y: min(P(0, -6).y, P(0, 24).y), width: 10, height: 30)
+            paint.shaded(strut, radius: 2, base: pal.dark)
+            let pr = CGRect(x: finX + finLen * 0.05, y: min(P(0, 20).y, P(0, 52).y), width: finLen * 0.85, height: 32)
+            paint.shaded(pr, radius: 3, base: pal.mid)
+            c.saveGState(); c.clip(to: pr.insetBy(dx: 3, dy: 3))
+            var x = pr.minX + 5
+            while x < pr.maxX - 3 {   // fin grille: dark slats with faint heat glow every third
+                c.setFillColor(pal.dark.cg); c.fill(CGRect(x: x, y: pr.minY + 3, width: 2, height: pr.height - 6))
+                if Int(x) % 3 == 0 { c.setFillColor(pal.glow.mix(pal.dark, 0.6).cg); c.fill(CGRect(x: x + 2, y: pr.minY + 5, width: 1, height: pr.height - 10)) }
+                x += 5
+            }
+            c.restoreGState()
+            paint.rivets(CGPoint(x: pr.minX + 3, y: pr.minY + 2), CGPoint(x: pr.maxX - 3, y: pr.minY + 2), base: pal.mid)
+            center = CGPoint(x: strut.midX, y: strut.midY)
+        default: // twin stabilisers
+            for (k, scale) in [(0.0, 1.0), (0.48, 0.75)] {
+                let x0 = finX + finLen * k, L = finLen * 0.42, h = 50 * scale
+                let pts = [P(x0, -8), P(x0 + L, -8), P(x0 + L * 0.55, h), P(x0 + L * 0.3, h), P(x0 - 4, h * 0.4)]
+                paint.shaded(pts, base: pal.dark)
+                paint.seam(P(x0 + L * 0.15, 6), P(x0 + L * 0.8, 6), base: pal.dark, clip: paint.path(pts))
+                c.strokeLine([P(x0 + L * 0.55, h - 3), P(x0 + L * 0.3, h - 3)], pal.accent.cg, width: 2)
+            }
+            center = P(finX + finLen * 0.18, 22)
+            vent(finX + finLen * 0.55, 6)
+        }
+        return center
+    }
+
+    static func drawNose(_ style: Int, nx: Double, cy: Double, hh: Double, paint: Painter) {
+        let pal = paint.pal, c = paint.c
+        func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+        switch style {
+        case 0: // spike
+            let len = hh * 1.4 + 34
+            let pts = [P(nx, cy - hh * 0.85), P(nx + len, cy), P(nx, cy + hh * 0.85)]
+            paint.shaded(pts, base: pal.mid)
+            let path = paint.path(pts)
+            paint.seam(P(nx + len * 0.32, cy - hh), P(nx + len * 0.32, cy + hh), base: pal.mid, clip: path)
+            paint.rivets(P(nx + len * 0.32 - 3, cy - hh * 0.5), P(nx + len * 0.32 - 3, cy + hh * 0.5), every: 6, base: pal.mid)
+            c.strokeLine([P(nx + 10, cy - hh * 0.55), P(nx + len - 8, cy)], pal.accent.cg, width: 2)
+        case 1: // armoured prow: layered plates
+            let len = hh * 0.9 + 22
+            let outer = [P(nx, cy - hh * 0.95), P(nx + len * 0.6, cy - hh * 0.75), P(nx + len, cy - hh * 0.3),
+                         P(nx + len, cy + hh * 0.3), P(nx + len * 0.6, cy + hh * 0.75), P(nx, cy + hh * 0.95)]
+            paint.shaded(outer, base: pal.mid)
+            let inner = [P(nx + len * 0.62, cy - hh * 0.66), P(nx + len * 0.94, cy - hh * 0.26), P(nx + len * 0.94, cy + hh * 0.26), P(nx + len * 0.62, cy + hh * 0.66)]
+            paint.shaded(inner, base: pal.mid.mix(pal.dark, 0.35))
+            paint.rivets(P(nx + len * 0.66, cy - hh * 0.5), P(nx + len * 0.66, cy + hh * 0.5), every: 6, base: pal.mid)
+            paint.seam(P(nx + len * 0.3, cy - hh * 0.9), P(nx + len * 0.3, cy + hh * 0.9), base: pal.mid, clip: paint.path(outer))
+        case 2: // split mandibles with sensor dish
+            let len = hh * 1.2 + 40
+            for side in [-1.0, 1.0] {
+                let pts = [P(nx, cy + side * hh), P(nx + len, cy + side * hh * 0.5), P(nx + len * 0.85, cy + side * hh * 0.2), P(nx, cy + side * hh * 0.15)]
+                paint.shaded(pts, base: pal.mid)
+                paint.seam(P(nx + len * 0.4, cy + side * hh), P(nx + len * 0.4, cy + side * hh * 0.1), base: pal.mid, clip: paint.path(pts))
+                paint.rivets(P(nx + 6, cy + side * hh * 0.6), P(nx + len * 0.75, cy + side * hh * 0.45), base: pal.mid)
+                c.strokeLine([P(nx + len * 0.6, cy + side * hh * 0.62), P(nx + len * 0.95, cy + side * hh * 0.5)], pal.accent.cg, width: 2)
+            }
+            let dish = CGRect(x: nx + len * 0.3, y: cy - 10, width: 20, height: 20)
+            paint.shaded(CGPath(ellipseIn: dish, transform: nil), base: pal.dark)
+            c.fillEllipse(dish.insetBy(dx: 5, dy: 5), pal.glow.cg)
+            c.strokeLine([P(dish.midX, dish.midY), P(dish.maxX + 10, dish.midY)], paint.ol, width: 1)
+            paint.light(P(dish.maxX + 11, dish.midY), pal.glow, size: 2)
+        case 3: // hammerhead: neck + wide sensor head with window strip
+            let len = hh * 1.1 + 30
+            let neck = CGRect(x: nx, y: cy - hh * 0.5, width: len * 0.5, height: hh)
+            paint.shaded(neck, radius: 3, base: pal.mid)
+            paint.rivets(P(neck.minX + 4, neck.minY + 3), P(neck.maxX - 4, neck.minY + 3), base: pal.mid)
+            let head = CGRect(x: nx + len * 0.45, y: cy - hh * 1.25, width: len * 0.5, height: hh * 2.5)
+            paint.shaded(head, radius: 8, base: pal.mid)
+            let strip = CGRect(x: head.maxX - 10, y: head.minY + 8, width: 5, height: head.height - 16)
+            c.fillRounded(strip, radius: 2, pal.glass.cg, stroke: paint.ol, width: 1)
+            c.setFillColor(pal.light.cg); c.fill(CGRect(x: strip.minX + 1, y: strip.minY + 2, width: 1, height: strip.height * 0.4))
+            paint.seam(P(head.minX + 6, head.midY), P(head.maxX - 14, head.midY), base: pal.mid)
+            paint.light(P(head.midX, head.minY + 5), pal.glow); paint.light(P(head.midX, head.maxY - 5), pal.glow)
+        case 4: // lance: collar + long needle with sensor tip
+            let collar = CGRect(x: nx, y: cy - hh * 0.65, width: 20, height: hh * 1.3)
+            paint.shaded(collar, radius: 3, base: pal.dark)
+            paint.rivets(P(collar.midX, collar.minY + 3), P(collar.midX, collar.maxY - 3), every: 6, base: pal.dark)
+            let len = hh * 1.6 + 70
+            let pts = [P(nx + 18, cy - hh * 0.38), P(nx + 18 + len, cy), P(nx + 18, cy + hh * 0.38)]
+            paint.shaded(pts, base: pal.mid)
+            for k in 1...3 { paint.seam(P(nx + 18 + len * Double(k) / 5, cy - hh), P(nx + 18 + len * Double(k) / 5, cy + hh), base: pal.mid, clip: paint.path(pts)) }
+            c.strokeLine([P(nx + 22, cy - hh * 0.2), P(nx + 18 + len * 0.8, cy - 1)], pal.accent.cg, width: 1)
+            paint.light(P(nx + 18 + len + 2, cy), pal.glow, size: 3)
+        default: // bridge dome with window band
+            let len = hh * 1.1 + 26
+            let dome = CGRect(x: nx - len * 0.6, y: cy - hh * 0.95, width: len * 1.6, height: hh * 1.9)
+            c.saveGState(); c.clip(to: CGRect(x: nx, y: dome.minY - 2, width: dome.width, height: dome.height + 4))
+            paint.shaded(CGPath(ellipseIn: dome, transform: nil), base: pal.mid)
+            c.restoreGState()
+            // window band following the dome's curve
+            for k in -3...3 {
+                let a = Double(k) * 0.22
+                let wx = dome.midX + cos(a) * dome.width * 0.4, wy = dome.midY + sin(a) * dome.height * 0.4
+                c.fillRounded(CGRect(x: wx - 3, y: wy - 3, width: 6, height: 6), radius: 1, pal.glass.cg, stroke: paint.ol, width: 1)
+                c.setFillColor(pal.light.cg); c.fill(CGRect(x: wx - 2, y: wy - 2, width: 1, height: 1))
+            }
+            paint.seam(P(nx + len * 0.25, cy - hh * 0.85), P(nx + len * 0.25, cy + hh * 0.85), base: pal.mid)
+            paint.light(P(dome.maxX - 3, cy), pal.glow, size: 2)
+        }
+    }
+
+    /// The cradle a weapon sits in (fp = weapon footprint, canvas space).
+    static func drawPod(_ style: Int, footprint fp: CGRect, mountY my: Double, up: Bool, len: Double, hullSide: Double, paint: Painter) {
+        let pal = paint.pal, c = paint.c
+        func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+        switch style {
+        case 0: // turret pad
+            let r = CGRect(x: fp.minX + 2, y: my - 4, width: len, height: 9)
+            paint.shaded(r, radius: 3, base: pal.dark)
+            c.strokeLine([P(r.minX + 4, r.midY), P(r.maxX - 4, r.midY)], pal.accentDark.cg, width: 2)
+            paint.rivets(P(r.minX + 2, r.minY + 2), P(r.maxX - 2, r.minY + 2), every: 5, base: pal.dark)
+        case 1: // pylon pod
+            let r = CGRect(x: fp.minX, y: up ? my - 2 : my - 7, width: len + 6, height: 9)
+            let pylon = CGRect(x: r.midX - 3, y: min(r.midY, r.midY + hullSide * 16), width: 6, height: 16)
+            paint.shaded(pylon, radius: 1, base: pal.dark)
+            paint.shaded(r, radius: 4.5, base: pal.mid)
+            c.strokeLine([P(r.minX + 5, r.midY - 1.5), P(r.maxX - 5, r.midY - 1.5)], pal.light.cg, width: 1)
+            paint.light(P(r.maxX - 3, r.midY), pal.glow, size: 2)
+        case 2: // rail cradle
+            let r = CGRect(x: fp.minX - 4, y: fp.minY - 3, width: fp.width * 0.55, height: fp.height + 6)
+            paint.shaded(r, radius: 3, base: pal.dark)
+            let ly = up ? r.maxY - 3 : r.minY + 3
+            c.strokeLine([P(r.minX + 3, ly), P(r.maxX - 3, ly)], pal.accent.cg, width: 2)
+            paint.rivets(P(r.minX + 3, r.midY), P(r.maxX - 3, r.midY), every: 6, base: pal.dark)
+        case 3: // armoured turret housing
+            let w = max(22, len * 0.6), h = 18.0
+            let dome = CGRect(x: fp.minX, y: my - h / 2, width: w, height: h)
+            paint.shaded(CGPath(ellipseIn: dome, transform: nil), base: pal.mid)
+            c.setFillColor(pal.dark.mix(RGB(0, 0, 0), 0.4).cg)
+            c.fill(CGRect(x: dome.minX + 4, y: my - 1, width: w - 8, height: 2))          // gun slot
+            paint.rivets(P(dome.minX + 4, dome.midY + hullSide * 5), P(dome.maxX - 4, dome.midY + hullSide * 5), every: 5, base: pal.mid)
+        case 4: // hardpoint clamps
+            let strip = CGRect(x: fp.minX, y: my - 2, width: len + 4, height: 4)
+            paint.shaded(strip, radius: 1, base: pal.dark)
+            for x in [fp.minX + 2, fp.minX + len - 4] {
+                let clamp = CGRect(x: x, y: my - 8, width: 7, height: 16)
+                paint.shaded(clamp, radius: 2, base: pal.mid)
+                c.setFillColor(pal.dark.cg); c.fill(CGRect(x: clamp.midX, y: clamp.minY + 3, width: 1, height: clamp.height - 6))
+            }
+        default: // recessed bay with hatch doors
+            let bay = CGRect(x: fp.minX - 2, y: up ? my - 1 : my - 11, width: len + 8, height: 12)
+            c.fillRounded(bay, radius: 2, pal.dark.mix(RGB(0, 0, 0), 0.55).cg, stroke: paint.ol, width: paint.lw)
+            c.setFillColor(pal.dark.mix(RGB(0, 0, 0), 0.25).cg)
+            c.fill(CGRect(x: bay.minX + 2, y: up ? bay.maxY - 3 : bay.minY + 1, width: bay.width - 4, height: 2))
+            for (x, dir) in [(bay.minX - 6, -1.0), (bay.maxX, 1.0)] {   // opened hatch doors
+                let door = CGRect(x: x, y: up ? my - 6 : my - 4, width: 6, height: 10)
+                paint.shaded(door, radius: 1, base: pal.mid)
+                _ = dir
+            }
+        }
+    }
 
     // MARK: engines
 

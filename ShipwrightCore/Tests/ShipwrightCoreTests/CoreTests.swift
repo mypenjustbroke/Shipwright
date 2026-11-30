@@ -79,18 +79,25 @@ final class ValidatorTests: XCTestCase {
 }
 
 final class ArtTests: XCTestCase {
-    func testEveryHullCombinationRenders() {
-        XCTAssertEqual(HullParams.combinations, 1782)
+    func testEveryHullPartRendersInEveryStyle() {
+        XCTAssertEqual(HullParams.combinations, 14256)
         var s = sampleShip()
+        func check(_ p: HullParams, _ label: String) {
+            s.art = .generated(p)
+            guard let h = HullGenerator.generate(s) else { return XCTFail("no hull for \(label)") }
+            XCTAssertLessThan(h.x, 0); XCTAssertLessThan(h.y, 0)
+            XCTAssertGreaterThan(h.x + h.image.width, 8 * tileSize)
+            XCTAssertGreaterThan(h.y + h.image.height, 2 * tileSize)
+            let cv = Canvas(image: h.image)
+            for r in s.rooms { for tx in r.x..<(r.x + r.w) { for ty in r.y..<(r.y + r.h) {
+                XCTAssertEqual(cv.alpha(tx * tileSize + 17 - h.x, ty * tileSize + 17 - h.y), 255, "\(label) hole")
+            } } }
+        }
         for style in HullStyle.allCases {
-            for n in 0..<3 { for t in 0..<HullParams.tailCount { for f in 0..<3 { for p in 0..<3 {
-                s.art = .generated(HullParams(style: style, nose: n, tail: t, fins: f, pods: p))
-                guard let h = HullGenerator.generate(s) else { return XCTFail("no hull for \(style) \(n)\(t)\(f)\(p)") }
-                // hull must cover the whole room grid
-                XCTAssertLessThan(h.x, 0); XCTAssertLessThan(h.y, 0)
-                XCTAssertGreaterThan(h.x + h.image.width, 8 * tileSize)
-                XCTAssertGreaterThan(h.y + h.image.height, 2 * tileSize)
-            } } } }
+            for n in 0..<HullParams.noseCount { check(HullParams(style: style, nose: n), "\(style) nose \(n)") }
+            for t in 0..<HullParams.tailCount { check(HullParams(style: style, tail: t), "\(style) tail \(t)") }
+            for f in 0..<HullParams.finCount { check(HullParams(style: style, fins: f), "\(style) fins \(f)") }
+            for p in 0..<HullParams.podCount { check(HullParams(style: style, pods: p), "\(style) pods \(p)") }
         }
     }
 

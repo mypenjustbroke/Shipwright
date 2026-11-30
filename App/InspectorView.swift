@@ -417,10 +417,10 @@ struct HullPane: View {
     @Binding var ship: Ship
     @Binding var selection: Selection
 
-    static let noseNames = ["Spike", "Armoured prow", "Split mandibles"]
+    static let noseNames = ["Spike", "Armoured prow", "Split mandibles", "Hammerhead", "Lance", "Bridge dome"]
     static let tailNames = ["Triple nozzles", "Twin nacelles", "Ring drive", "Bell thruster", "Ion drive", "Quad cluster"]
-    static let finNames = ["Swept fins", "Stubby wings", "Forward-swept"]
-    static let podNames = ["Turret pads", "Pylon pods", "Rail cradles"]
+    static let finNames = ["Swept fins", "Stubby wings", "Forward-swept", "Delta wings", "Radiator panels", "Twin stabilisers"]
+    static let podNames = ["Turret pads", "Pylon pods", "Rail cradles", "Armoured turrets", "Hardpoint clamps", "Recessed bays"]
 
     var body: some View {
         Section {
