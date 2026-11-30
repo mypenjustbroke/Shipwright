@@ -173,6 +173,22 @@ struct EditorView: View {
                     .help("Export a Slipstream .ftl mod")
             }
         }
+        .overlay {
+            if !app.hasAgreed {
+                ZStack {
+                    Rectangle().fill(.regularMaterial)
+                    OnboardingView().environmentObject(app)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(nsColor: .windowBackgroundColor)).shadow(radius: 20))
+                }
+            }
+        }
+        .onChange(of: document.ship) { _, new in
+            // credit whoever is editing: first person = creator (fixed), anyone else = latest customizer
+            guard app.hasAgreed else { return }
+            var s = new
+            s.recordEdit(by: app.username)
+            if s.creator != new.creator || s.lastEditor != new.lastEditor { document.ship = s }
+        }
         .focusedSceneValue(\.editorActions, EditorActions(perform: perform))
         .background(WindowAccessor { window in SingleDocumentWindow.adopt(window) })
         .onDeleteCommand(perform: deleteSelection)
@@ -197,7 +213,7 @@ struct EditorView: View {
         .onChange(of: selection) { _, s in
             if case .room = s { tab = .rooms } else if case .mount = s { tab = .hull } else if case .engine = s { tab = .hull }
         }
-        .sheet(isPresented: Binding(get: { document.needsSetup }, set: { _ in })) {
+        .sheet(isPresented: Binding(get: { document.needsSetup && app.hasAgreed }, set: { _ in })) {
             SetupView(document: $document).environmentObject(app)
         }
         .alert(item: $alert) { a in Alert(title: Text(a.title), message: Text(a.message)) }

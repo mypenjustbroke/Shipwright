@@ -127,6 +127,9 @@ enum SnapshotMode {
             shots.append(("emblem_weathered_exterior", AnyView(ViewModeHarness(doc: d, mode: .exterior)), CGSize(width: 1400, height: 820)))
         }
 
+        shots.append(("onboarding", AnyView(OnboardingView()), CGSize(width: 520, height: 430)))
+        shots.append(("legal_terms", AnyView(LegalDocumentView(doc: .terms)), CGSize(width: 560, height: 480)))
+
         for (name, view, size) in shots {
             let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
             if let only = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_ONLY"], !name.hasPrefix(only) { continue }

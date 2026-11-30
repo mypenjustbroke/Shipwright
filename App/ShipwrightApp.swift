@@ -4,6 +4,7 @@ import ShipwrightCore
 @main
 struct ShipwrightApp: App {
     @StateObject private var app = AppModel.shared
+    @NSApplicationDelegateAdaptor(ShipwrightAppDelegate.self) private var delegate
 
     init() { SnapshotMode.runIfRequested() }
 
@@ -19,6 +20,10 @@ struct ShipwrightApp: App {
                 HotkeyMenuItems(group: "Ship")
             }
             CommandMenu("Tools") { HotkeyMenuItems(group: "Tools") }
+            CommandGroup(after: .help) {
+                Button("Terms of Use") { LegalWindows.show(.terms) }
+                Button("Privacy Policy") { LegalWindows.show(.privacy) }
+            }
             CommandGroup(after: .toolbar) {
                 HotkeyMenuItems(group: "Views")
                 Divider()

@@ -20,6 +20,19 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            Section("You") {
+                TextField("Your name", text: $app.username)
+                Text("Used for attribution: ships you create are credited to you; ships you edit credit you as the customizer. Existing creators are never changed.")
+                    .font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button("Terms of Use") { LegalWindows.show(.terms) }
+                    Button("Privacy Policy") { LegalWindows.show(.privacy) }
+                    Spacer()
+                    if let d = app.agreedDate {
+                        Text("Agreed \(d.formatted(date: .abbreviated, time: .omitted))").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
             Section("FTL game data") {
                 LabeledContent("ftl.dat") {
                     Text(app.resolvedDatURL?.path ?? "Not found")

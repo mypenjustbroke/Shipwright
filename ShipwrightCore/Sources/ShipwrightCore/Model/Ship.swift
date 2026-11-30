@@ -399,7 +399,12 @@ public struct Ship: Codable, Hashable, Sendable {
     public var targetSlot: String
     public var name: String
     public var shipClass: String
+    /// The user's own description. The attribution sentence is appended on export (see `exportDescription`).
     public var desc: String
+    /// Who built the ship. Set once when the ship is created; the app never lets anyone change it.
+    public var creator: String?
+    /// The most recent person other than the creator to edit the ship (replaced by each new editor).
+    public var lastEditor: String?
 
     public var rooms: [Room] = []
     public var doors: [Door] = []
@@ -426,8 +431,41 @@ public struct Ship: Codable, Hashable, Sendable {
 
     public init(targetSlot: String = "PLAYER_SHIP_HARD_2", name: String = "The New Ship",
                 shipClass: String = "Custom Cruiser",
-                desc: String = "A custom ship built with Shipwright.") {
+                desc: String = "") {
         self.targetSlot = targetSlot; self.name = name; self.shipClass = shipClass; self.desc = desc
+    }
+
+    // MARK: attribution
+
+    /// Record that `user` changed this ship: the first person becomes the creator (permanently);
+    /// anyone else becomes the latest customiser, replacing the previous one.
+    public mutating func recordEdit(by user: String) {
+        let u = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !u.isEmpty else { return }
+        if creator == nil || creator!.isEmpty { creator = u; return }
+        if u.caseInsensitiveCompare(creator!) != .orderedSame, lastEditor != u { lastEditor = u }
+    }
+
+    /// "A custom ship built by X with Shipwright." / "A custom ship built by X and customized by Y."
+    public var attributionLine: String {
+        guard let c = creator, !c.isEmpty else { return "A custom ship built with Shipwright." }
+        if let e = lastEditor, !e.isEmpty, e.caseInsensitiveCompare(c) != .orderedSame {
+            return "A custom ship built by \(c) and customized by \(e)."
+        }
+        return "A custom ship built by \(c) with Shipwright."
+    }
+
+    /// What the exported blueprint's description says: the user's text (minus any older
+    /// attribution sentence) followed by the attribution line.
+    public var exportDescription: String {
+        var own = desc
+        // drop earlier/legacy attribution sentences so they're never duplicated
+        for pattern in [#"A custom ship (by [^.]+ )?built (by [^.]+ )?with Shipwright\.?"#,
+                        #"A custom ship built by [^.]+ and customized by [^.]+\.?"#] {
+            own = own.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
+        own = own.trimmingCharacters(in: .whitespacesAndNewlines)
+        return own.isEmpty ? attributionLine : own + " " + attributionLine
     }
 
     // MARK: geometry

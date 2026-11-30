@@ -60,7 +60,14 @@ struct ShipPane: View {
         Section {
             TextField("Name", text: $ship.name)
             TextField("Class", text: $ship.shipClass)
-            TextField("Description", text: $ship.desc, axis: .vertical).lineLimit(3...6)
+            TextField("Description (optional)", text: $ship.desc, axis: .vertical).lineLimit(3...6)
+            VStack(alignment: .leading, spacing: 3) {
+                if let c = ship.creator { Label("Built by \(c)", systemImage: "person.fill").font(.caption) }
+                if let e = ship.lastEditor { Label("Customized by \(e)", systemImage: "paintbrush").font(.caption) }
+                Text("Exported description: “\(ship.exportDescription)”")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Picker("Replaces", selection: $ship.targetSlot) {
                 ForEach(app.slotChoices, id: \.id) { Text($0.label).tag($0.id) }
             }

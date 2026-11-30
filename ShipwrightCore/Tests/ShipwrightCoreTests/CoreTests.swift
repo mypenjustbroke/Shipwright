@@ -321,3 +321,39 @@ final class SystemSizeTests: XCTestCase {
         XCTAssertTrue(Validator.check(s).contains { $0.message.contains("Shields is in a 1×2 room") })
     }
 }
+
+final class AttributionTests: XCTestCase {
+    func testCreatorIsFixedAndEditorIsReplaceable() {
+        var s = Ship()
+        XCTAssertEqual(s.attributionLine, "A custom ship built with Shipwright.")
+        s.recordEdit(by: "Ada")
+        XCTAssertEqual(s.attributionLine, "A custom ship built by Ada with Shipwright.")
+        s.recordEdit(by: "Ada")                       // creator editing their own ship: unchanged
+        XCTAssertNil(s.lastEditor)
+        s.recordEdit(by: "Ana")
+        XCTAssertEqual(s.attributionLine, "A custom ship built by Ada and customized by Ana.")
+        s.recordEdit(by: "Ben")                          // next editor replaces the previous one
+        XCTAssertEqual(s.attributionLine, "A custom ship built by Ada and customized by Ben.")
+        XCTAssertEqual(s.creator, "Ada")
+        s.recordEdit(by: "ada")                       // creator again: credit for Ben stays
+        XCTAssertEqual(s.lastEditor, "Ben")
+    }
+
+    func testExportDescriptionAppendsAttributionWithoutDuplicates() throws {
+        var s = sampleShip()
+        s.recordEdit(by: "Ada")
+        s.desc = ""
+        XCTAssertEqual(s.exportDescription, "A custom ship built by Ada with Shipwright.")
+        s.desc = "Fast and fragile. A custom ship by mypenjustbroke built with Shipwright."   // legacy sentence
+        XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright.")
+        let bp = ModExporter.blueprintAppend(s, assetName: "x")
+        XCTAssertTrue(bp.contains("<desc>Fast and fragile. A custom ship built by Ada with Shipwright.</desc>"))
+        // stored in the .ftlship and survives a round trip
+        let back = try JSONDecoder().decode(Ship.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back.creator, "Ada")
+        // older files without the fields still load
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(sampleShip())) as! [String: Any]
+        json.removeValue(forKey: "creator"); json.removeValue(forKey: "lastEditor")
+        XCTAssertNil(try JSONDecoder().decode(Ship.self, from: JSONSerialization.data(withJSONObject: json)).creator)
+    }
+}

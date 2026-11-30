@@ -112,7 +112,7 @@ public enum ModExporter {
         s += "\n<shipBlueprint name=\"\(a(ship.targetSlot))\" layout=\"\(name)\" img=\"\(name)\">\n"
         s += "\t<class>\(e(ship.shipClass))</class>\n\t<name>\(e(ship.name))</name>\n"
         s += "\t<unlock id=\"ship_\(a(ship.targetSlot))_unlock\" />\n"
-        s += "\t<desc>\(e(ship.desc))</desc>\n\t<systemList>\n"
+        s += "\t<desc>\(e(ship.exportDescription))</desc>\n\t<systemList>\n"
         let roomIndex = Dictionary(uniqueKeysWithValues: ship.rooms.enumerated().map { ($1.id, $0) })
         // Same order every vanilla player ship uses (Piloting first).
         for sys in ship.systems.sorted(by: { $0.kind.vanillaOrder < $1.kind.vanillaOrder }) {
