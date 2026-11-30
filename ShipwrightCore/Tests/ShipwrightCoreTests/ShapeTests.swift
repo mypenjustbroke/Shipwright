@@ -125,3 +125,34 @@ final class MirrorTests: XCTestCase {
         XCTAssertEqual(Set(s.rooms.compactMap(\.groupID)).count, 1)
     }
 }
+
+final class DecompositionQualityTests: XCTestCase {
+    func testPrefersShortInsideWalls() {
+        // the user's bottom room: 6 tiles on top, 4 underneath (left-aligned)
+        var t = Set<Tile>()
+        for x in 0..<6 { t.insert(Tile(x, 0)) }
+        for x in 0..<4 { t.insert(Tile(x, 1)) }
+        let rects = ShapedRooms.decompose(t)
+        XCTAssertEqual(rects.count, 2)
+        XCTAssertEqual(ShapedRooms.innerWallLength(rects), 1)          // 4×2 + 2×1, not 6×1 over 4×1
+        XCTAssertTrue(rects.contains(.init(x: 0, y: 0, w: 4, h: 2)))
+    }
+
+    func testResplitFixesAnExistingBadShapeAndKeepsSystemsAndOuterDoors() throws {
+        var s = Ship()
+        let g = UUID()
+        let top = Room(x: 0, y: 0, w: 6, h: 1, groupID: g), bottom = Room(x: 0, y: 1, w: 4, h: 1, groupID: g)
+        s.rooms = [top, bottom, Room(x: 6, y: 0, w: 2, h: 2)]
+        s.doors = [Door(x: 2, y: 1, vertical: false),          // the long inside wall's door
+                   Door(x: 6, y: 0, vertical: true)]           // outside door to the neighbour
+        s.systems = [SystemAssignment(kind: .engines, roomID: bottom.id, power: 2)]
+        XCTAssertEqual(s.resplitAllShapes(), 1)
+        let pieces = s.rooms.filter { $0.groupID != nil }
+        XCTAssertEqual(Set(pieces.map { "\($0.w)x\($0.h)" }), ["4x2", "2x1"])
+        XCTAssertEqual(s.systems.count, 1)
+        XCTAssertTrue(pieces.contains { $0.id == s.systems[0].roomID })
+        XCTAssertTrue(s.doors.contains { $0.x == 6 && $0.y == 0 && $0.vertical })   // outer door kept
+        XCTAssertTrue(s.strandedRooms.isEmpty)
+        XCTAssertEqual(s.resplitAllShapes(), 0)                                   // already optimal
+    }
+}

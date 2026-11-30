@@ -179,7 +179,13 @@ struct SystemsPane: View {
             if let g = room.groupID {
                 Text("Shaped room: \(members.count) pieces, \(ship.tiles(ofRoom: room.id).count) tiles. In FTL these are \(members.count) rooms joined by doors; the system goes in the \(target.w)×\(target.h) piece.")
                     .font(.caption).foregroundStyle(.secondary)
-                Button("Ungroup into Separate Rooms") { ship.ungroup(g) }
+                HStack {
+                    Button("Re-split Pieces") {
+                        if let id = ship.resplit(g) { selection = .room(id) }
+                    }
+                    .help("Rebuild the pieces with the fewest, shortest inside walls")
+                    Button("Ungroup into Separate Rooms") { ship.ungroup(g) }
+                }
             } else {
                 Text("\(room.w)×\(room.h) tiles at (\(room.x), \(room.y)) — room #\(idx)").foregroundStyle(.secondary)
             }
@@ -546,6 +552,11 @@ struct CheckPane: View {
                 Label(i.message, systemImage: i.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(i.severity == .error ? .red : .orange)
                     .font(.callout)
+            }
+            if issues.contains(where: { $0.message.contains("Optimise Shaped Rooms") }) {
+                Button {
+                    var t = ship; t.resplitAllShapes(); ship = t
+                } label: { Label("Optimise Shaped Rooms", systemImage: "square.split.2x2") }
             }
             if !ship.strandedRooms.isEmpty {
                 Button {

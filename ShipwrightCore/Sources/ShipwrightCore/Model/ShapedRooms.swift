@@ -10,7 +10,8 @@ public struct Tile: Hashable, Sendable {
 public enum ShapedRooms {
     public struct Rect: Hashable { public var x, y, w, h: Int }
 
-    /// Split a tile set into few rectangles (tries row-first and column-first, keeps the better).
+    /// Split a tile set into rectangles: fewest pieces first, then the least wall between pieces
+    /// (every shared wall becomes a wall + door in game, so shorter is cleaner).
     public static func decompose(_ tiles: Set<Tile>) -> [Rect] {
         func greedy(rowFirst: Bool) -> [Rect] {
             var left = tiles, out: [Rect] = []
@@ -28,8 +29,44 @@ public enum ShapedRooms {
             }
             return out
         }
-        let a = greedy(rowFirst: true), b = greedy(rowFirst: false)
-        return b.count < a.count ? b : a
+        /// Repeatedly carve out the largest rectangle that fits.
+        func largestFirst() -> [Rect] {
+            var left = tiles, out: [Rect] = []
+            while !left.isEmpty {
+                var best = Rect(x: 0, y: 0, w: 0, h: 0)
+                for t in left {
+                    // grow right as far as possible, then for each width grow down
+                    var maxW = 0
+                    while left.contains(Tile(t.x + maxW, t.y)) { maxW += 1 }
+                    var w = maxW, h = 1
+                    while w > 0 {
+                        while (0..<w).allSatisfy({ left.contains(Tile(t.x + $0, t.y + h)) }) { h += 1 }
+                        if w * h > best.w * best.h || (w * h == best.w * best.h && (t.y, t.x) < (best.y, best.x)) {
+                            best = Rect(x: t.x, y: t.y, w: w, h: h)
+                        }
+                        w -= 1
+                    }
+                }
+                for dx in 0..<best.w { for dy in 0..<best.h { left.remove(Tile(best.x + dx, best.y + dy)) } }
+                out.append(best)
+            }
+            return out
+        }
+        let candidates = [greedy(rowFirst: true), greedy(rowFirst: false), largestFirst()]
+        return candidates.min { a, b in
+            (a.count, innerWallLength(a)) < (b.count, innerWallLength(b))
+        }!
+    }
+
+    /// Total length (tiles) of walls shared between pieces.
+    public static func innerWallLength(_ rects: [Rect]) -> Int {
+        var total = 0
+        for i in rects.indices { for j in (i + 1)..<rects.count {
+            let a = rects[i], b = rects[j]
+            if a.x + a.w == b.x || b.x + b.w == a.x { total += max(0, min(a.y + a.h, b.y + b.h) - max(a.y, b.y)) }
+            else if a.y + a.h == b.y || b.y + b.h == a.y { total += max(0, min(a.x + a.w, b.x + b.w) - max(a.x, b.x)) }
+        } }
+        return total
     }
 
     public static func isConnected(_ tiles: Set<Tile>) -> Bool {
@@ -130,6 +167,45 @@ public extension Ship {
         guard let r = room(id: id) else { return }
         if let g = r.groupID { for m in groupMembers(g) { deleteRoom(id: m.id) } } else { deleteRoom(id: id) }
         pruneDanglingDoors()
+    }
+
+    /// Re-split a shaped room with the current algorithm (fewer/shorter inside walls).
+    /// Keeps its systems (moved to the new main piece) and its outside doors. Returns the new main piece id.
+    @discardableResult
+    mutating func resplit(_ group: UUID) -> UUID? {
+        let members = groupMembers(group)
+        guard let any = members.first else { return nil }
+        let tiles = self.tiles(ofRoom: any.id)
+        let memberIDs = Set(members.map(\.id))
+        let memberIdx = Set(rooms.indices.filter { memberIDs.contains(rooms[$0].id) })
+        // inside doors (both sides in this group) are rebuilt; everything else stays where it is
+        let snapshot = self
+        doors.removeAll { d in
+            let (a, b) = snapshot.doorRooms(d)
+            return a.map(memberIdx.contains) == true && b.map(memberIdx.contains) == true
+        }
+        let carried = systems.filter { memberIDs.contains($0.roomID) }
+        systems.removeAll { memberIDs.contains($0.roomID) }
+        rooms.removeAll { memberIDs.contains($0.id) }
+        guard let main = try? makeShapedRoom(tiles) else { self = snapshot; return nil }
+        for var sys in carried { sys.roomID = main; systems.append(sys) }
+        refreshInteriors(catalog: nil)
+        return main
+    }
+
+    /// Re-split every shaped room. Returns how many changed.
+    @discardableResult
+    mutating func resplitAllShapes() -> Int {
+        var changed = 0
+        for g in Set(rooms.compactMap(\.groupID)) {
+            let before = groupMembers(g).map { ShapedRooms.Rect(x: $0.x, y: $0.y, w: $0.w, h: $0.h) }
+            let tiles = self.tiles(ofRoom: groupMembers(g)[0].id)
+            let after = ShapedRooms.decompose(tiles)
+            if (after.count, ShapedRooms.innerWallLength(after)) < (before.count, ShapedRooms.innerWallLength(before)) {
+                resplit(g); changed += 1
+            }
+        }
+        return changed
     }
 
     /// Turn a shaped room back into independent rectangles.

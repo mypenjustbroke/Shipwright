@@ -40,6 +40,17 @@ public enum Validator {
             }
         }
 
+        // Shaped rooms that could be split with fewer/shorter inside walls
+        for g in Set(ship.rooms.compactMap(\.groupID)) {
+            let members = ship.groupMembers(g)
+            guard let first = members.first else { continue }
+            let now = members.map { ShapedRooms.Rect(x: $0.x, y: $0.y, w: $0.w, h: $0.h) }
+            let best = ShapedRooms.decompose(ship.tiles(ofRoom: first.id))
+            if (best.count, ShapedRooms.innerWallLength(best)) < (now.count, ShapedRooms.innerWallLength(now)) {
+                warn("The \(ship.roomLabel(ship.rooms.firstIndex { $0.id == first.id } ?? 0)) shape has \(ShapedRooms.innerWallLength(now)) tiles of inside wall; it can be re-split with only \(ShapedRooms.innerWallLength(best)). Use “Optimise Shaped Rooms”.")
+            }
+        }
+
         // Systems
         var byKind = [SystemKind: Int]()
         var byRoom = [UUID: [SystemKind]]()
