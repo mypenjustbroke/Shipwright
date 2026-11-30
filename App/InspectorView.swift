@@ -1,0 +1,407 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import ShipwrightCore
+
+struct InspectorView: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var ship: Ship
+    @Binding var selection: Selection
+    @Binding var tab: InspectorTab
+    let export: () -> Void
+    let exportToMods: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) {
+                ForEach(InspectorTab.allCases) { t in
+                    if t == .check, errorCount > 0 { Text("Check (\(errorCount))").tag(t) } else { Text(t.rawValue).tag(t) }
+                }
+            }
+            .pickerStyle(.segmented).labelsHidden().padding(8)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    switch tab {
+                    case .ship: ShipPane(ship: $ship)
+                    case .rooms: SystemsPane(ship: $ship, selection: $selection)
+                    case .loadout: LoadoutPane(ship: $ship)
+                    case .hull: HullPane(ship: $ship, selection: $selection)
+                    case .check: CheckPane(ship: ship, export: export, exportToMods: exportToMods)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var errorCount: Int { Validator.check(ship, catalog: app.catalog).filter { $0.severity == .error }.count }
+}
+
+// MARK: - Ship
+
+struct ShipPane: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var ship: Ship
+
+    var body: some View {
+        Section {
+            TextField("Name", text: $ship.name)
+            TextField("Class", text: $ship.shipClass)
+            TextField("Description", text: $ship.desc, axis: .vertical).lineLimit(3...6)
+            Picker("Replaces", selection: $ship.targetSlot) {
+                ForEach(app.slotChoices, id: \.id) { Text($0.label).tag($0.id) }
+            }
+            Text("The mod swaps this hangar slot for your ship. Unlock it in-game the same way as the original.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { header("Identity") }
+
+        Section {
+            Toggle("Auto-centre on screen", isOn: Binding(
+                get: { ship.offsets == nil },
+                set: { ship.offsets = $0 ? nil : DerivedArt.autoOffsets(ship) }))
+            if let o = ship.offsets {
+                Stepper("Tiles from left: \(o.x)", value: Binding(get: { o.x }, set: { ship.offsets?.x = $0 }), in: -10...30)
+                Stepper("Tiles from top: \(o.y)", value: Binding(get: { o.y }, set: { ship.offsets?.y = $0 }), in: -10...20)
+                Stepper("Fine vertical: \(o.vertical) px", value: Binding(get: { o.vertical }, set: { ship.offsets?.vertical = $0 }), in: -100...100, step: 5)
+                Stepper("Fine horizontal: \(o.horizontal) px", value: Binding(get: { o.horizontal }, set: { ship.offsets?.horizontal = $0 }), in: -100...100, step: 5)
+            }
+        } header: { header("Position in the game window") }
+
+        Section {
+            Toggle("Auto-fit shield bubble", isOn: Binding(
+                get: { ship.ellipse == nil },
+                set: { on in
+                    if on { ship.ellipse = nil } else if let r = ArtRenderer.preview(ship) {
+                        ship.ellipse = DerivedArt.autoEllipse(hullX: r.x, hullY: r.y, hullW: r.hull.width, hullH: r.hull.height, ship: ship)
+                    } else { ship.ellipse = ShieldEllipse(a: 300, b: 180, x: 0, y: 0) }
+                }))
+            if let e = ship.ellipse {
+                Stepper("Width radius: \(e.a)", value: Binding(get: { e.a }, set: { ship.ellipse?.a = $0 }), in: 40...900, step: 5)
+                Stepper("Height radius: \(e.b)", value: Binding(get: { e.b }, set: { ship.ellipse?.b = $0 }), in: 40...600, step: 5)
+                Stepper("Offset X: \(e.x)", value: Binding(get: { e.x }, set: { ship.ellipse?.x = $0 }), in: -400...400, step: 5)
+                Stepper("Offset Y: \(e.y)", value: Binding(get: { e.y }, set: { ship.ellipse?.y = $0 }), in: -400...400, step: 5)
+            }
+        } header: { header("Shield ellipse") }
+    }
+}
+
+// MARK: - Systems
+
+struct SystemsPane: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var ship: Ship
+    @Binding var selection: Selection
+
+    var body: some View {
+        if case .room(let id) = selection, let room = ship.room(id: id) {
+            roomEditor(room)
+        } else if case .door(let id) = selection, let d = ship.doors.first(where: { $0.id == id }) {
+            let (a, b) = ship.doorRooms(d)
+            Section {
+                Text(a == nil || b == nil ? "Airlock (opens to space)" : "Door between rooms \(a!) and \(b!)")
+                Button("Delete Door", role: .destructive) { ship.doors.removeAll { $0.id == id }; selection = .none }
+            } header: { header("Door") }
+        } else {
+            Text("Select a room on the canvas to assign its system.").foregroundStyle(.secondary)
+        }
+
+        Section {
+            if ship.systems.isEmpty { Text("No systems yet.").foregroundStyle(.secondary) }
+            ForEach(ship.systems.sorted { $0.kind.rawValue < $1.kind.rawValue }) { s in
+                Button {
+                    selection = .room(s.roomID)
+                } label: {
+                    HStack {
+                        Image(systemName: s.kind.symbol).frame(width: 18)
+                        Text(s.kind.displayName)
+                        Spacer()
+                        Text(s.start ? "level \(s.power)" : "buyable").foregroundStyle(.secondary)
+                    }
+                }.buttonStyle(.plain)
+            }
+        } header: { header("All systems") }
+    }
+
+    @ViewBuilder
+    private func roomEditor(_ room: Room) -> some View {
+        let idx = ship.rooms.firstIndex { $0.id == room.id } ?? 0
+        let current = ship.systems(inRoom: room.id)
+        Section {
+            Text("\(room.w)×\(room.h) tiles at (\(room.x), \(room.y)) — room #\(idx)").foregroundStyle(.secondary)
+            Picker("System", selection: Binding<SystemKind?>(
+                get: { current.first { $0.kind != .clonebay }?.kind ?? current.first?.kind },
+                set: { ship.assign($0, toRoom: room.id, catalog: app.catalog) })) {
+                Text("Empty").tag(SystemKind?.none)
+                ForEach(SystemKind.allCases.filter { $0 != .clonebay }) { Label($0.displayName, systemImage: $0.symbol).tag(SystemKind?.some($0)) }
+            }
+            if current.contains(where: { $0.kind == .medbay }) {
+                Toggle("Clone Bay can be bought instead", isOn: Binding(
+                    get: { current.contains { $0.kind == .clonebay } },
+                    set: { on in
+                        if on { ship.assign(.clonebay, toRoom: room.id, catalog: app.catalog) }
+                        else { ship.systems.removeAll { $0.kind == .clonebay } }
+                    }))
+            }
+            Button("Delete Room", role: .destructive) { ship.deleteRoom(id: room.id); selection = .none }
+        } header: { header("Room") }
+
+        ForEach(current) { sys in
+            systemEditor(sys, room: room)
+        }
+    }
+
+    @ViewBuilder
+    private func systemEditor(_ sys: SystemAssignment, room: Room) -> some View {
+        let i = ship.systems.firstIndex { $0.id == sys.id }!
+        Section {
+            Toggle("Installed at start", isOn: $ship.systems[i].start)
+            Stepper("Starting level: \(sys.power)", value: $ship.systems[i].power, in: 1...sys.kind.maxPower)
+            let choices = app.catalog?.interiorChoices(for: sys.kind, w: room.w, h: room.h) ?? []
+            Picker("Interior art", selection: $ship.systems[i].interiorImage) {
+                Text("None").tag(String?.none)
+                ForEach(choices, id: \.self) { Text($0).tag(String?.some($0)) }
+                if let cur = sys.interiorImage, !choices.contains(cur) { Text("\(cur) (doesn't fit)").tag(String?.some(cur)) }
+            }
+            if sys.kind.isManned {
+                Toggle("Custom console position", isOn: Binding(
+                    get: { ship.systems[i].slot != nil },
+                    set: { ship.systems[i].slot = $0 ? ManningSlot(direction: "right", number: 0) : nil }))
+                if let slot = sys.slot {
+                    Picker("Console faces", selection: Binding(get: { slot.direction }, set: { ship.systems[i].slot?.direction = $0 })) {
+                        ForEach(["up", "down", "left", "right"], id: \.self) { Text($0.capitalized).tag($0) }
+                    }
+                    Stepper("Console tile: \(slot.number)", value: Binding(get: { slot.number }, set: { ship.systems[i].slot?.number = $0 }),
+                            in: 0...max(0, room.w * room.h - 1))
+                }
+            }
+        } header: { header(sys.kind.displayName) }
+    }
+}
+
+// MARK: - Loadout
+
+struct LoadoutPane: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var ship: Ship
+
+    var body: some View {
+        Section {
+            Stepper("Hull: \(ship.health)", value: $ship.health, in: 1...60)
+            Stepper("Reactor: \(ship.maxPower)", value: $ship.maxPower, in: 1...30)
+            Stepper("Missiles: \(ship.missiles)", value: $ship.missiles, in: 0...99)
+            Stepper("Drone parts: \(ship.droneParts)", value: $ship.droneParts, in: 0...99)
+        } header: { header("Ship") }
+
+        Section {
+            Stepper("Weapon slots: \(ship.weaponSlots)", value: $ship.weaponSlots, in: 1...4)
+            itemList($ship.weapons, all: app.catalog?.weapons ?? [], limit: ship.weaponSlots, noun: "weapon")
+        } header: { header("Weapons") }
+
+        Section {
+            Stepper("Drone slots: \(ship.droneSlots)", value: $ship.droneSlots, in: 0...4)
+            itemList($ship.drones, all: app.catalog?.drones ?? [], limit: ship.droneSlots, noun: "drone")
+        } header: { header("Drones") }
+
+        Section {
+            itemList($ship.augments, all: app.catalog?.augments ?? [], limit: 3, noun: "augment")
+        } header: { header("Augments") }
+
+        Section {
+            ForEach($ship.crew) { $c in
+                HStack {
+                    Picker("", selection: $c.species) {
+                        ForEach(speciesList, id: \.self) { Text($0.capitalized).tag($0) }
+                    }.labelsHidden()
+                    Stepper("× \(c.count)", value: $c.count, in: 1...8)
+                    Button { ship.crew.removeAll { $0.id == c.id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                }
+            }
+            Button("Add Crew") { ship.crew.append(CrewEntry(species: "human", count: 1)) }
+                .disabled(ship.crewTotal >= 8)
+            Text("\(ship.crewTotal) of 8").font(.caption).foregroundStyle(.secondary)
+        } header: { header("Crew") }
+    }
+
+    private var speciesList: [String] {
+        let s = app.catalog?.crewSpecies ?? ["human", "engi", "mantis", "rock", "slug", "energy", "crystal", "anaerobic"]
+        return Array(Set(s + ship.crew.map(\.species))).sorted()
+    }
+
+    @ViewBuilder
+    private func itemList(_ items: Binding<[String]>, all: [CatalogItem], limit: Int, noun: String) -> some View {
+        ForEach(Array(items.wrappedValue.enumerated()), id: \.offset) { i, name in
+            HStack {
+                let item = all.first { $0.name == name }
+                VStack(alignment: .leading) {
+                    Text(item?.title ?? name)
+                    if let item { Text("\(name)\(item.power > 0 ? " · \(item.power) power" : "")").font(.caption2).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                Button { items.wrappedValue.remove(at: i) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+            }
+        }
+        if items.wrappedValue.count < limit {
+            Menu("Add \(noun.capitalized)…") {
+                ForEach(all) { item in
+                    Button("\(item.title)\(item.power > 0 ? " (\(item.power))" : "")") { items.wrappedValue.append(item.name) }
+                }
+            }
+            .disabled(all.isEmpty)
+        }
+    }
+}
+
+// MARK: - Hull
+
+struct HullPane: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var ship: Ship
+    @Binding var selection: Selection
+
+    static let noseNames = ["Spike", "Armoured prow", "Split mandibles"]
+    static let tailNames = ["Triple nozzles", "Twin nacelles", "Ring drive"]
+    static let finNames = ["Swept fins", "Stubby wings", "Forward-swept"]
+    static let podNames = ["Turret pads", "Pylon pods"]
+
+    var body: some View {
+        Section {
+            Picker("Art", selection: Binding(
+                get: { if case .generated = ship.art { return 0 } else { return 1 } },
+                set: { v in
+                    if v == 0 { ship.art = .generated(HullParams()) } else { importArt() }
+                })) {
+                Text("Generated").tag(0)
+                Text("Imported image").tag(1)
+            }.pickerStyle(.segmented)
+        } header: { header("Hull art") }
+
+        switch ship.art {
+        case .generated(let p): generatedEditor(p)
+        case .imported(let a): importedEditor(a)
+        }
+
+        mountsEditor
+    }
+
+    @ViewBuilder
+    private func generatedEditor(_ p: HullParams) -> some View {
+        let set: (HullParams) -> Void = { ship.art = .generated($0) }
+        Section {
+            Picker("Style", selection: Binding(get: { p.style }, set: { var q = p; q.style = $0; set(q) })) {
+                ForEach(HullStyle.allCases) { Text($0.displayName).tag($0) }
+            }
+            partPicker("Nose", Self.noseNames, p.nose) { var q = p; q.nose = $0; set(q) }
+            partPicker("Engines", Self.tailNames, p.tail) { var q = p; q.tail = $0; set(q) }
+            partPicker("Fins", Self.finNames, p.fins) { var q = p; q.fins = $0; set(q) }
+            partPicker("Weapon pods", Self.podNames, p.pods) { var q = p; q.pods = $0; set(q) }
+            Button {
+                var g = SystemRandomNumberGenerator()
+                set(HullParams.random(using: &g))
+            } label: { Label("Randomize", systemImage: "dice") }
+            Text("\(HullParams.combinations) possible looks. The body always wraps your rooms; floor, cloak, shield, wreckage and hangar thumbnail are generated to match.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { header("Generated hull") }
+    }
+
+    private func partPicker(_ title: String, _ names: [String], _ value: Int, _ set: @escaping (Int) -> Void) -> some View {
+        Picker(title, selection: Binding(get: { value }, set: set)) {
+            ForEach(names.indices, id: \.self) { Text(names[$0]).tag($0) }
+        }
+    }
+
+    @ViewBuilder
+    private func importedEditor(_ a: ImportedArt) -> some View {
+        Section {
+            if let img = PNG.image(a.base) {
+                Image(decorative: img, scale: 1).resizable().scaledToFit().frame(maxHeight: 110)
+                Text("\(img.width)×\(img.height) px at (\(a.x), \(a.y)). Use the Move Art tool to drag it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Button("Replace Image…") { importArt() }
+            Toggle("Use original floor image", isOn: Binding(
+                get: { a.floor != nil },
+                set: { if !$0 { var b = a; b.floor = nil; ship.art = .imported(b) } }))
+                .disabled(a.floor == nil)
+            Toggle("Use original wreckage pieces", isOn: Binding(
+                get: { !a.gibs.isEmpty },
+                set: { if !$0 { var b = a; b.gibs = []; ship.art = .imported(b) } }))
+                .disabled(a.gibs.isEmpty)
+            Text("Turn these off after big layout changes — Shipwright regenerates them from your rooms and image.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { header("Imported hull") }
+    }
+
+    private var mountsEditor: some View {
+        Section {
+            Button { ship.autoPlaceMounts() } label: { Label("Auto-place \(ship.weaponSlots) Mounts", systemImage: "wand.and.stars") }
+            ForEach(Array(ship.mounts.enumerated()), id: \.element.id) { i, m in
+                DisclosureGroup(isExpanded: Binding(get: { selection == .mount(m.id) },
+                                                    set: { selection = $0 ? .mount(m.id) : .none })) {
+                    Toggle("Horizontal (rotate)", isOn: $ship.mounts[i].rotate)
+                    Toggle("Mirrored", isOn: $ship.mounts[i].mirror)
+                    Picker("Slides out", selection: $ship.mounts[i].slide) {
+                        ForEach(MountSlide.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    }
+                    Stepper("X: \(m.x)", value: $ship.mounts[i].x, in: -600...2000)
+                    Stepper("Y: \(m.y)", value: $ship.mounts[i].y, in: -600...1200)
+                    Button("Delete Mount", role: .destructive) { ship.mounts.remove(at: i); selection = .none }
+                } label: {
+                    Text("Mount \(i + 1)\(i < ship.weapons.count ? " — " + (app.catalog?.weapon(ship.weapons[i])?.title ?? ship.weapons[i]) : "")")
+                }
+            }
+        } header: { header("Weapon mounts") }
+    }
+
+    private func importArt() {
+        let p = NSOpenPanel()
+        p.allowedContentTypes = [.png]
+        p.message = "Choose a hull image (PNG with transparency)"
+        guard p.runModal() == .OK, let url = p.url, let data = try? Data(contentsOf: url),
+              let img = PNG.image(data) else { return }
+        // centre the image on the rooms
+        let gb = ship.gridBounds ?? (0, 0, 4, 2)
+        let cx = (gb.minX + gb.maxX) * tileSize / 2, cy = (gb.minY + gb.maxY) * tileSize / 2
+        ship.art = .imported(ImportedArt(base: data, x: cx - img.width / 2, y: cy - img.height / 2))
+    }
+}
+
+// MARK: - Check
+
+struct CheckPane: View {
+    @EnvironmentObject var app: AppModel
+    let ship: Ship
+    let export: () -> Void
+    let exportToMods: () -> Void
+
+    var body: some View {
+        let issues = Validator.check(ship, catalog: app.catalog)
+        Section {
+            if issues.isEmpty {
+                Label("Ready to export", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+            }
+            ForEach(issues) { i in
+                Label(i.message, systemImage: i.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
+                    .foregroundStyle(i.severity == .error ? .red : .orange)
+                    .font(.callout)
+            }
+        } header: { header("Validation") }
+
+        Section {
+            Button { export() } label: { Label("Export .ftl Mod…", systemImage: "square.and.arrow.up") }
+                .disabled(issues.contains { $0.severity == .error })
+            Button { exportToMods() } label: { Label("Export to Mods Folder", systemImage: "tray.and.arrow.down") }
+                .disabled(issues.contains { $0.severity == .error } || app.modsFolder == nil)
+            if app.modsFolder == nil {
+                Text("Set Slipstream's mods folder in Settings (⌘,) to export straight into it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Then open Slipstream Mod Manager, tick the mod and press Patch. Errors block export; warnings are advice.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { header("Export") }
+    }
+}
+
+func header(_ s: String) -> some View {
+    Text(s.uppercased()).font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
+}

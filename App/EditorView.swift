@@ -1,0 +1,221 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import ShipwrightCore
+
+enum Tool: String, CaseIterable, Identifiable {
+    case select, room, door, mount, art
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .select: return "Select"
+        case .room: return "Rooms"
+        case .door: return "Doors"
+        case .mount: return "Mounts"
+        case .art: return "Move Art"
+        }
+    }
+    var icon: String {
+        switch self {
+        case .select: return "cursorarrow"
+        case .room: return "square.dashed"
+        case .door: return "door.left.hand.open"
+        case .mount: return "scope"
+        case .art: return "hand.draw"
+        }
+    }
+    var help: String {
+        switch self {
+        case .select: return "Click to select rooms, doors and mounts. Drag rooms to move them; drag a room's corner to resize."
+        case .room: return "Drag on empty grid to draw a room. Drag an existing room to move it."
+        case .door: return "Click a wall between two rooms (or a room and space) to add/remove a door or airlock."
+        case .mount: return "Click to add a weapon mount; drag to move one."
+        case .art: return "Drag to position your imported hull image under the rooms."
+        }
+    }
+}
+
+enum Selection: Equatable {
+    case none, room(UUID), door(UUID), mount(UUID)
+}
+
+enum InspectorTab: String, CaseIterable, Identifiable {
+    case ship = "Ship", rooms = "Systems", loadout = "Loadout", hull = "Hull", check = "Check"
+    var id: String { rawValue }
+}
+
+/// Live hull preview for the canvas.
+struct Preview {
+    var hull: CGImage
+    var x: Int, y: Int
+    var floor: CGImage?
+    var fx: Int, fy: Int
+}
+
+struct PreviewKey: Hashable {
+    var rooms: [Room]
+    var mounts: [WeaponMount]
+    var art: ArtMode
+}
+
+struct EditorView: View {
+    @EnvironmentObject var app: AppModel
+    @Binding var document: ShipDocument
+    @Environment(\.undoManager) private var undo
+
+    @State private var tool: Tool = .select
+    @State private var selection: Selection = .none
+    @State private var zoom: CGFloat = 1.0
+    @State private var tab: InspectorTab = .ship
+    @State private var preview: Preview?
+    @State private var draft: Ship?            // in-flight drag edits (committed on mouse-up)
+    @State private var alert: AlertInfo?
+    @State private var showGrid = true
+    @State private var showShield = true
+    @State private var recenter = 0
+
+    struct AlertInfo: Identifiable { let id = UUID(); let title: String; let message: String }
+
+    init(document: Binding<ShipDocument>, initialTab: InspectorTab = .ship, initialSelection: Selection? = nil) {
+        _document = document
+        _tab = State(initialValue: initialTab)
+        _selection = State(initialValue: initialSelection ?? .none)
+    }
+
+    private var ship: Ship { draft ?? document.ship }
+
+    var body: some View {
+        HSplitView {
+            VStack(spacing: 0) {
+                CanvasView(ship: ship, preview: preview, tool: tool, selection: $selection, zoom: zoom,
+                           showGrid: showGrid, showShield: showShield, catalog: app.catalog,
+                           draft: $draft, commit: commit, recenterToken: recenter)
+                Divider()
+                HStack {
+                    Image(systemName: tool.icon)
+                    Text(tool.help).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Spacer()
+                    Text("\(ship.rooms.count) rooms · \(ship.doors.count) doors · \(ship.mounts.count) mounts")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+            }
+            .frame(minWidth: 620)
+
+            InspectorView(ship: Binding(get: { document.ship }, set: { document.ship = $0 }),
+                          selection: $selection, tab: $tab, export: exportFile, exportToMods: exportToMods)
+                .frame(minWidth: 330, idealWidth: 360, maxWidth: 460)
+        }
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Picker("Tool", selection: $tool) {
+                    ForEach(availableTools) { t in Label(t.label, systemImage: t.icon).tag(t) }
+                }
+                .pickerStyle(.segmented)
+                .help("Editing tool")
+            }
+            ToolbarItemGroup {
+                Button { recenter += 1 } label: { Label("Centre", systemImage: "scope") }.help("Scroll to the ship")
+                Toggle(isOn: $showGrid) { Label("Grid", systemImage: "grid") }.help("Show grid")
+                Toggle(isOn: $showShield) { Label("Shield", systemImage: "shield") }.help("Show shield ellipse")
+                Button { zoom = max(0.4, zoom / 1.25) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                    .keyboardShortcut("-", modifiers: .command)
+                Button { zoom = 1 } label: { Text("\(Int(zoom * 100))%").monospacedDigit().frame(width: 44) }
+                    .help("Actual size")
+                Button { zoom = min(3, zoom * 1.25) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                    .keyboardShortcut("=", modifiers: .command)
+                Button { exportFile() } label: { Label("Export .ftl", systemImage: "square.and.arrow.up") }
+                    .help("Export a Slipstream .ftl mod (⌘E)")
+            }
+        }
+        .focusedSceneValue(\.exportActions, ExportActions(exportFile: exportFile, exportToMods: exportToMods))
+        .onDeleteCommand(perform: deleteSelection)
+        .task(id: PreviewKey(rooms: ship.rooms, mounts: ship.mounts, art: ship.art)) {
+            let snapshot = ship
+            try? await Task.sleep(nanoseconds: draft == nil ? 30_000_000 : 90_000_000)
+            if Task.isCancelled { return }
+            let p = await Task.detached(priority: .userInitiated) { () -> Preview? in
+                guard let r = ArtRenderer.preview(snapshot) else { return nil }
+                return Preview(hull: r.hull, x: r.x, y: r.y, floor: r.floor, fx: r.fx, fy: r.fy)
+            }.value
+            if !Task.isCancelled { preview = p }
+        }
+        .onChange(of: tool) { _, t in if t == .door || t == .room { tab = .rooms } }
+        .onChange(of: selection) { _, s in
+            if case .room = s { tab = .rooms } else if case .mount = s { tab = .hull }
+        }
+        .sheet(isPresented: Binding(get: { document.needsSetup }, set: { _ in })) {
+            SetupView(document: $document).environmentObject(app)
+        }
+        .alert(item: $alert) { a in Alert(title: Text(a.title), message: Text(a.message)) }
+    }
+
+    private var availableTools: [Tool] {
+        if case .imported = ship.art { return Tool.allCases }
+        return Tool.allCases.filter { $0 != .art }
+    }
+
+    private func commit(_ s: Ship) {
+        draft = nil
+        if s != document.ship { document.ship = s }
+    }
+
+    private func deleteSelection() {
+        var s = document.ship
+        switch selection {
+        case .room(let id): s.deleteRoom(id: id)
+        case .door(let id): s.doors.removeAll { $0.id == id }
+        case .mount(let id): s.mounts.removeAll { $0.id == id }
+        case .none: return
+        }
+        selection = .none
+        document.ship = s
+    }
+
+    // MARK: export
+
+    private func exportData() -> Data? {
+        do { return try ModExporter.ftlData(for: document.ship, catalog: app.catalog) }
+        catch {
+            tab = .check
+            alert = AlertInfo(title: "Can't export yet", message: "\(error)")
+            return nil
+        }
+    }
+
+    private var exportFileName: String {
+        let base = document.ship.name.replacingOccurrences(of: "[^A-Za-z0-9]+", with: "_", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        return (base.isEmpty ? "Ship" : base) + ".ftl"
+    }
+
+    func exportFile() {
+        guard let data = exportData() else { return }
+        let p = NSSavePanel()
+        p.allowedContentTypes = [.ftlMod]
+        p.nameFieldStringValue = exportFileName
+        if let m = app.modsFolder { p.directoryURL = m }
+        guard p.runModal() == .OK, let url = p.url else { return }
+        write(data, to: url)
+    }
+
+    func exportToMods() {
+        guard let folder = app.modsFolder else {
+            alert = AlertInfo(title: "No mods folder set",
+                              message: "Choose Slipstream's mods folder in Settings (⌘,) first, or use Export .ftl Mod… (⌘E).")
+            return
+        }
+        guard let data = exportData() else { return }
+        write(data, to: folder.appendingPathComponent(exportFileName))
+    }
+
+    private func write(_ data: Data, to url: URL) {
+        do {
+            try data.write(to: url, options: .atomic)
+            let slot = app.slotChoices.first { $0.id == document.ship.targetSlot }?.label ?? document.ship.targetSlot
+            alert = AlertInfo(title: "Exported \(url.lastPathComponent)",
+                              message: "Saved to \(url.deletingLastPathComponent().path).\n\nIn Slipstream Mod Manager, tick it and press Patch. In FTL it replaces \(slot) in the hangar.")
+        } catch {
+            alert = AlertInfo(title: "Export failed", message: error.localizedDescription)
+        }
+    }
+}

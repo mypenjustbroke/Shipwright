@@ -1,0 +1,362 @@
+import SwiftUI
+import ShipwrightCore
+
+/// The ship drawing surface. World space = room-grid pixels (35 px per tile); the
+/// scrollable canvas spans tiles -15…45 × -10…26 around the grid origin.
+struct CanvasView: View {
+    let ship: Ship
+    let preview: Preview?
+    let tool: Tool
+    @Binding var selection: Selection
+    let zoom: CGFloat
+    let showGrid: Bool
+    let showShield: Bool
+    let catalog: GameCatalog?
+    @Binding var draft: Ship?
+    let commit: (Ship) -> Void
+    var recenterToken: Int = 0
+
+    static let originTiles = CGPoint(x: 15, y: 10)
+    static let worldTiles = CGSize(width: 60, height: 36)
+    private let T = CGFloat(tileSize)
+    private var origin: CGPoint { CGPoint(x: Self.originTiles.x * T, y: Self.originTiles.y * T) }
+    private var worldSize: CGSize { CGSize(width: Self.worldTiles.width * T, height: Self.worldTiles.height * T) }
+
+    @State private var drag: DragMode = .none
+    @State private var hoverPoint: CGPoint?
+
+    enum DragMode: Equatable {
+        case none
+        case creating(start: TilePoint, current: TilePoint)
+        case movingRoom(id: UUID, startTile: TilePoint, base: Ship)
+        case resizingRoom(id: UUID, base: Ship)
+        case movingMount(id: UUID, grab: CGPoint, base: Ship)
+        case movingArt(startWorld: CGPoint, base: Ship)
+        case ignored
+    }
+
+    struct TilePoint: Equatable { var x: Int, y: Int }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView([.horizontal, .vertical]) {
+                ZStack(alignment: .topLeading) {
+                    Canvas(rendersAsynchronously: false) { ctx, _ in draw(&ctx) }
+                        .frame(width: worldSize.width * zoom, height: worldSize.height * zoom)
+                        .contentShape(Rectangle())
+                        .gesture(dragGesture)
+                        .onContinuousHover { phase in
+                            if case .active(let p) = phase { hoverPoint = toWorld(p) } else { hoverPoint = nil }
+                        }
+                    // invisible anchor at the ship's centre, for scrollTo
+                    Color.clear.frame(width: 1, height: 1)
+                        .offset(x: (origin.x + shipCenter.x) * zoom, y: (origin.y + shipCenter.y) * zoom)
+                        .id("shipCenter")
+                }
+            }
+            .background(Color(red: 0.07, green: 0.08, blue: 0.12))
+            .onAppear { DispatchQueue.main.async { proxy.scrollTo("shipCenter", anchor: .center) } }
+            .onChange(of: zoom) { _, _ in DispatchQueue.main.async { proxy.scrollTo("shipCenter", anchor: .center) } }
+            .onChange(of: recenterToken) { _, _ in withAnimation { proxy.scrollTo("shipCenter", anchor: .center) } }
+        }
+    }
+
+    private var shipCenter: CGPoint {
+        if let p = preview { return CGPoint(x: CGFloat(p.x) + CGFloat(p.hull.width) / 2, y: CGFloat(p.y) + CGFloat(p.hull.height) / 2) }
+        guard let gb = ship.gridBounds else { return .zero }
+        return CGPoint(x: CGFloat(gb.minX + gb.maxX) * T / 2, y: CGFloat(gb.minY + gb.maxY) * T / 2)
+    }
+
+    // MARK: coordinates
+
+    private func toWorld(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x / zoom - origin.x, y: p.y / zoom - origin.y) }
+    private func tile(_ w: CGPoint) -> TilePoint { TilePoint(x: Int(floor(w.x / T)), y: Int(floor(w.y / T))) }
+    private func rect(_ r: Room) -> CGRect { CGRect(x: CGFloat(r.x) * T, y: CGFloat(r.y) * T, width: CGFloat(r.w) * T, height: CGFloat(r.h) * T) }
+
+    // MARK: drawing
+
+    private func draw(_ ctx: inout GraphicsContext) {
+        ctx.scaleBy(x: zoom, y: zoom)
+        ctx.translateBy(x: origin.x, y: origin.y)
+
+        if showGrid {
+            var grid = Path()
+            let x0 = -origin.x, y0 = -origin.y
+            for i in 0...Int(Self.worldTiles.width) {
+                let x = x0 + CGFloat(i) * T
+                grid.move(to: CGPoint(x: x, y: y0)); grid.addLine(to: CGPoint(x: x, y: y0 + worldSize.height))
+            }
+            for j in 0...Int(Self.worldTiles.height) {
+                let y = y0 + CGFloat(j) * T
+                grid.move(to: CGPoint(x: x0, y: y)); grid.addLine(to: CGPoint(x: x0 + worldSize.width, y: y))
+            }
+            ctx.stroke(grid, with: .color(.white.opacity(0.06)), lineWidth: 1)
+            ctx.stroke(Path { $0.move(to: CGPoint(x: -8, y: 0)); $0.addLine(to: CGPoint(x: 8, y: 0))
+                              $0.move(to: CGPoint(x: 0, y: -8)); $0.addLine(to: CGPoint(x: 0, y: 8)) },
+                       with: .color(.white.opacity(0.25)), lineWidth: 1)
+        }
+
+        // hull + floor
+        if let p = preview {
+            ctx.draw(Image(decorative: p.hull, scale: 1),
+                     in: CGRect(x: p.x, y: p.y, width: p.hull.width, height: p.hull.height))
+            if let f = p.floor {
+                ctx.draw(Image(decorative: f, scale: 1), in: CGRect(x: p.fx, y: p.fy, width: f.width, height: f.height))
+            }
+            if showShield {
+                let e = ship.ellipse ?? DerivedArt.autoEllipse(hullX: p.x, hullY: p.y, hullW: p.hull.width,
+                                                              hullH: p.hull.height, ship: ship)
+                if let gb = ship.gridBounds {
+                    let cx = CGFloat(gb.minX + gb.maxX) * T / 2 + CGFloat(e.x)
+                    let cy = CGFloat(gb.minY + gb.maxY) * T / 2 + CGFloat(e.y)
+                    let r = CGRect(x: cx - CGFloat(e.a), y: cy - CGFloat(e.b), width: CGFloat(e.a * 2), height: CGFloat(e.b * 2))
+                    ctx.stroke(Path(ellipseIn: r), with: .color(.cyan.opacity(0.45)), style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
+                }
+            }
+        }
+
+        // rooms
+        for r in ship.rooms {
+            let rr = rect(r)
+            ctx.fill(Path(rr), with: .color(Color(red: 0.86, green: 0.85, blue: 0.82)))
+            // tile lines
+            var tl = Path()
+            for i in 1..<max(1, r.w) { tl.move(to: CGPoint(x: rr.minX + CGFloat(i) * T, y: rr.minY)); tl.addLine(to: CGPoint(x: rr.minX + CGFloat(i) * T, y: rr.maxY)) }
+            for j in 1..<max(1, r.h) { tl.move(to: CGPoint(x: rr.minX, y: rr.minY + CGFloat(j) * T)); tl.addLine(to: CGPoint(x: rr.maxX, y: rr.minY + CGFloat(j) * T)) }
+            ctx.stroke(tl, with: .color(.black.opacity(0.12)), lineWidth: 1)
+            ctx.stroke(Path(rr), with: .color(.black), lineWidth: 2.5)
+
+            let systems = ship.systems(inRoom: r.id)
+            if let s = systems.first {
+                let icon = ctx.resolve(Image(systemName: s.kind.symbol))
+                let c = CGPoint(x: rr.midX, y: rr.midY - (r.h > 1 ? 6 : 3))
+                var icx = ctx
+                icx.opacity = s.start ? 1 : 0.4
+                icx.draw(icon, in: CGRect(x: c.x - 9, y: c.y - 9, width: 18, height: 18))
+                if r.h > 1 || r.w > 1 {
+                    let label = systems.map { $0.kind.shortName }.joined(separator: "/") + (s.start ? " \(s.power)" : " (opt)")
+                    icx.draw(Text(label).font(.system(size: 8, weight: .semibold)).foregroundColor(.black),
+                             at: CGPoint(x: rr.midX, y: rr.maxY - 7))
+                }
+            }
+            if selection == .room(r.id) {
+                ctx.stroke(Path(rr.insetBy(dx: 2, dy: 2)), with: .color(.accentColor), lineWidth: 3)
+                ctx.fill(Path(CGRect(x: rr.maxX - 9, y: rr.maxY - 9, width: 9, height: 9)), with: .color(.accentColor))
+            }
+        }
+
+        // doors
+        for d in ship.doors {
+            let (a, b) = ship.doorRooms(d)
+            let airlock = a == nil || b == nil
+            let r = d.vertical
+                ? CGRect(x: CGFloat(d.x) * T - 3, y: CGFloat(d.y) * T + 6, width: 6, height: T - 12)
+                : CGRect(x: CGFloat(d.x) * T + 6, y: CGFloat(d.y) * T - 3, width: T - 12, height: 6)
+            let color: Color = airlock ? Color(red: 0.9, green: 0.35, blue: 0.25) : Color(red: 0.95, green: 0.65, blue: 0.2)
+            ctx.fill(Path(roundedRect: r, cornerRadius: 1.5), with: .color(color))
+            ctx.stroke(Path(roundedRect: r, cornerRadius: 1.5), with: .color(.black), lineWidth: 1)
+            if selection == .door(d.id) { ctx.stroke(Path(r.insetBy(dx: -3, dy: -3)), with: .color(.accentColor), lineWidth: 2) }
+        }
+
+        // mounts
+        for (i, m) in ship.mounts.enumerated() {
+            let c = CGPoint(x: m.x, y: m.y)
+            var tri = Path()
+            tri.move(to: CGPoint(x: c.x + 14, y: c.y)); tri.addLine(to: CGPoint(x: c.x - 8, y: c.y - 8))
+            tri.addLine(to: CGPoint(x: c.x - 8, y: c.y + 8)); tri.closeSubpath()
+            let sel = selection == .mount(m.id)
+            ctx.fill(tri, with: .color(sel ? .accentColor : Color(red: 1, green: 0.85, blue: 0.3)))
+            ctx.stroke(tri, with: .color(.black), lineWidth: 1.5)
+            ctx.draw(Text("\(i + 1)").font(.system(size: 8, weight: .bold)).foregroundColor(.black), at: CGPoint(x: c.x - 1, y: c.y))
+        }
+
+        // in-progress room
+        if case .creating(let s, let e) = drag {
+            let r = CGRect(x: CGFloat(min(s.x, e.x)) * T, y: CGFloat(min(s.y, e.y)) * T,
+                           width: CGFloat(abs(e.x - s.x) + 1) * T, height: CGFloat(abs(e.y - s.y) + 1) * T)
+            ctx.fill(Path(r), with: .color(.accentColor.opacity(0.25)))
+            ctx.stroke(Path(r), with: .color(.accentColor), lineWidth: 2)
+        }
+
+        // door hover hint
+        if tool == .door, let h = hoverPoint {
+            let e = nearestEdge(h)
+            let r = e.vertical
+                ? CGRect(x: CGFloat(e.x) * T - 3, y: CGFloat(e.y) * T + 6, width: 6, height: T - 12)
+                : CGRect(x: CGFloat(e.x) * T + 6, y: CGFloat(e.y) * T - 3, width: T - 12, height: 6)
+            ctx.stroke(Path(r.insetBy(dx: -2, dy: -2)), with: .color(.white.opacity(0.7)), lineWidth: 1.5)
+        }
+    }
+
+    // MARK: interaction
+
+    private func nearestEdge(_ w: CGPoint) -> (x: Int, y: Int, vertical: Bool) {
+        let fx = w.x / T, fy = w.y / T
+        let tx = Int(floor(fx)), ty = Int(floor(fy))
+        let dl = fx - CGFloat(tx), dt = fy - CGFloat(ty)
+        let candidates: [(CGFloat, (Int, Int, Bool))] = [
+            (dl, (tx, ty, true)), (1 - dl, (tx + 1, ty, true)), (dt, (tx, ty, false)), (1 - dt, (tx, ty + 1, false)),
+        ]
+        let best = candidates.min { $0.0 < $1.0 }!.1
+        return (best.0, best.1, best.2)
+    }
+
+    private func roomAt(_ w: CGPoint) -> Room? { ship.rooms.first { rect($0).contains(w) } }
+
+    private func mountAt(_ w: CGPoint) -> WeaponMount? {
+        ship.mounts.first { hypot(CGFloat($0.x) - w.x, CGFloat($0.y) - w.y) < 14 }
+    }
+
+    private func doorAt(_ w: CGPoint) -> Door? {
+        let e = nearestEdge(w)
+        let fx = w.x / T, fy = w.y / T
+        let dist = e.vertical ? abs(fx - CGFloat(e.x)) : abs(fy - CGFloat(e.y))
+        guard dist < 0.22 else { return nil }
+        return ship.doors.first { $0.x == e.x && $0.y == e.y && $0.vertical == e.vertical }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { v in
+                let w = toWorld(v.location)
+                if drag == .none { begin(at: toWorld(v.startLocation)) }
+                update(to: w)
+            }
+            .onEnded { v in
+                end(at: toWorld(v.location), moved: hypot(v.translation.width, v.translation.height) > 3)
+            }
+    }
+
+    private func begin(at w: CGPoint) {
+        let base = ship
+        switch tool {
+        case .select:
+            if let m = mountAt(w) { selection = .mount(m.id); drag = .movingMount(id: m.id, grab: CGPoint(x: w.x - CGFloat(m.x), y: w.y - CGFloat(m.y)), base: base); return }
+            if let d = doorAt(w) { selection = .door(d.id); drag = .ignored; return }
+            if let r = roomAt(w) {
+                selection = .room(r.id)
+                let rr = rect(r)
+                if w.x > rr.maxX - 10 && w.y > rr.maxY - 10 { drag = .resizingRoom(id: r.id, base: base) }
+                else { drag = .movingRoom(id: r.id, startTile: tile(w), base: base) }
+                return
+            }
+            selection = .none; drag = .ignored
+        case .room:
+            if let r = roomAt(w) { selection = .room(r.id); drag = .movingRoom(id: r.id, startTile: tile(w), base: base) }
+            else { let t = tile(w); drag = .creating(start: t, current: t) }
+        case .door:
+            drag = .ignored
+        case .mount:
+            if let m = mountAt(w) {
+                selection = .mount(m.id)
+                drag = .movingMount(id: m.id, grab: CGPoint(x: w.x - CGFloat(m.x), y: w.y - CGFloat(m.y)), base: base)
+            } else { drag = .ignored }
+        case .art:
+            drag = .movingArt(startWorld: w, base: base)
+        }
+    }
+
+    private func update(to w: CGPoint) {
+        switch drag {
+        case .creating(let s, _):
+            drag = .creating(start: s, current: tile(w))
+        case .movingRoom(let id, let st, let base):
+            var s = base
+            let t = tile(w)
+            if s.moveRoom(id: id, dx: t.x - st.x, dy: t.y - st.y) { draft = s } else if draft == nil { draft = base }
+        case .resizingRoom(let id, let base):
+            var s = base
+            guard let i = s.rooms.firstIndex(where: { $0.id == id }) else { return }
+            let t = tile(w)
+            var r = s.rooms[i]
+            r.w = max(1, t.x - r.x + 1); r.h = max(1, t.y - r.y + 1)
+            if !s.rooms.contains(where: { $0.id != id && $0.overlaps(r) }) {
+                s.rooms[i] = r
+                s.pruneDanglingDoors()
+                s.refreshInteriors(catalog: catalog)
+                draft = s
+            }
+        case .movingMount(let id, let grab, let base):
+            var s = base
+            if let i = s.mounts.firstIndex(where: { $0.id == id }) {
+                s.mounts[i].x = Int((w.x - grab.x).rounded()); s.mounts[i].y = Int((w.y - grab.y).rounded())
+                draft = s
+            }
+        case .movingArt(let start, let base):
+            var s = base
+            if case .imported(var a) = s.art {
+                a.x += Int((w.x - start.x).rounded()); a.y += Int((w.y - start.y).rounded())
+                s.art = .imported(a)
+                draft = s
+            }
+        default: break
+        }
+    }
+
+    private func end(at w: CGPoint, moved: Bool) {
+        defer { drag = .none }
+        switch drag {
+        case .creating(let a, let b):
+            var s = ship
+            let r = Room(x: min(a.x, b.x), y: min(a.y, b.y), w: abs(b.x - a.x) + 1, h: abs(b.y - a.y) + 1)
+            guard !s.rooms.contains(where: { $0.overlaps(r) }) else { return }
+            s.rooms.append(r)
+            selection = .room(r.id)
+            commit(s)
+        case .movingRoom, .resizingRoom, .movingMount, .movingArt:
+            if let d = draft { commit(d) }
+        case .ignored:
+            if tool == .door {
+                var s = ship
+                let e = nearestEdge(w)
+                s.toggleDoor(x: e.x, y: e.y, vertical: e.vertical)
+                commit(s)
+            } else if tool == .mount, !moved, mountAt(w) == nil {
+                var s = ship
+                let gb = s.gridBounds
+                let mid = gb.map { CGFloat($0.minY + $0.maxY) * T / 2 } ?? 0
+                let m = WeaponMount(x: Int(w.x.rounded()), y: Int(w.y.rounded()), rotate: true,
+                                    mirror: w.y < mid, slide: w.y < mid ? .up : .down)
+                s.mounts.append(m)
+                selection = .mount(m.id)
+                commit(s)
+            }
+        case .none: break
+        }
+        draft = nil
+    }
+}
+
+extension SystemKind {
+    var symbol: String {
+        switch self {
+        case .pilot: return "steeringwheel"
+        case .doors: return "door.left.hand.closed"
+        case .sensors: return "eye"
+        case .medbay: return "cross.case"
+        case .clonebay: return "person.2"
+        case .oxygen: return "wind"
+        case .shields: return "shield"
+        case .engines: return "flame"
+        case .weapons: return "scope"
+        case .drones: return "antenna.radiowaves.left.and.right"
+        case .teleporter: return "arrow.up.and.down.circle"
+        case .cloaking: return "eye.slash"
+        case .artillery: return "burst"
+        case .battery: return "battery.100"
+        case .mind: return "brain.head.profile"
+        case .hacking: return "network"
+        }
+    }
+    var shortName: String {
+        switch self {
+        case .pilot: return "Pilot"
+        case .clonebay: return "Clone"
+        case .drones: return "Drones"
+        case .teleporter: return "Telep."
+        case .battery: return "Battery"
+        case .mind: return "Mind"
+        default: return displayName
+        }
+    }
+}
