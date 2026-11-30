@@ -59,7 +59,9 @@ public enum Validator {
             byRoom[s.roomID, default: []].append(s.kind)
             if ship.room(id: s.roomID) == nil { err("\(s.kind.displayName) is assigned to a room that no longer exists.") }
             if s.power < 1 || s.power > s.kind.maxPower { err("\(s.kind.displayName) power must be 1–\(s.kind.maxPower).") }
-            if let img = s.interiorImage, let c = catalog, let r = ship.room(id: s.roomID),
+            if let r = ship.room(id: s.roomID), !SystemSizes.fits(s.kind, w: r.w, h: r.h, catalog: catalog) {
+                warn("\(s.kind.displayName) is in a \(r.w)×\(r.h) room, but FTL only has \(s.kind.displayName) rooms in \(SystemSizes.describe(s.kind, catalog: catalog)). Resize the room or move the system.")
+            } else if let img = s.interiorImage, let c = catalog, let r = ship.room(id: s.roomID),
                let size = c.interiorImages[img], (size.w, size.h) != (r.w, r.h) {
                 warn("\(s.kind.displayName) interior \(img) is \(size.w)×\(size.h) but its room is \(r.w)×\(r.h).")
             }

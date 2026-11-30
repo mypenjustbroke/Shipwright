@@ -292,3 +292,25 @@ final class ConnectivityTests: XCTestCase {
         XCTAssertTrue(s.strandedRooms.isEmpty)
     }
 }
+
+final class SystemSizeTests: XCTestCase {
+    func testSizesFromGameMatchFallback() throws {
+        let c = try Fixture.requireCatalog()
+        for k in SystemKind.allCases {
+            XCTAssertEqual(SystemSizes.sizes(for: k, catalog: c), SystemSizes.sizes(for: k, catalog: nil), "\(k)")
+        }
+        XCTAssertFalse(SystemSizes.fits(.shields, w: 1, h: 2, catalog: c))
+        XCTAssertTrue(SystemSizes.fits(.shields, w: 2, h: 2, catalog: c))
+        XCTAssertTrue(SystemSizes.fits(.teleporter, w: 3, h: 1, catalog: c))     // no interior art → any size
+        XCTAssertFalse(SystemSizes.fits(.weapons, w: 10, h: 2, catalog: nil))
+    }
+
+    func testValidatorWarnsOnMisfit() {
+        var s = sampleShip()
+        let r = s.rooms[4].id      // 1×2 pilot room
+        s.systems.removeAll { $0.roomID == r }
+        s.systems.append(SystemAssignment(kind: .shields, roomID: r, power: 1))
+        s.systems.removeAll { $0.kind == .shields && $0.roomID != r }
+        XCTAssertTrue(Validator.check(s).contains { $0.message.contains("Shields is in a 1×2 room") })
+    }
+}

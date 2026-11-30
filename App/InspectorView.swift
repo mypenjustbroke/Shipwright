@@ -214,11 +214,38 @@ struct SystemsPane: View {
             } else {
                 Text("\(room.w)×\(room.h) tiles at (\(room.x), \(room.y)) — room #\(idx)").foregroundStyle(.secondary)
             }
-            Picker("System", selection: Binding<SystemKind?>(
-                get: { current.first { $0.kind != .clonebay }?.kind ?? current.first?.kind },
-                set: { ship.assign($0, toRoom: target.id, catalog: app.catalog) })) {
-                Text("Empty").tag(SystemKind?.none)
-                ForEach(SystemKind.allCases.filter { $0 != .clonebay }) { Label($0.displayName, systemImage: $0.symbol).tag(SystemKind?.some($0)) }
+            let currentKind = current.first { $0.kind != .clonebay }?.kind ?? current.first?.kind
+            LabeledContent("System") {
+                Menu {
+                    Button("Empty") { ship.assign(nil, toRoom: target.id, catalog: app.catalog) }
+                    Divider()
+                    let fits = SystemKind.allCases.filter { $0 != .clonebay && SystemSizes.fits($0, w: target.w, h: target.h, catalog: app.catalog) }
+                    let misfits = SystemKind.allCases.filter { $0 != .clonebay && !fits.contains($0) }
+                    ForEach(fits) { k in
+                        Button { ship.assign(k, toRoom: target.id, catalog: app.catalog) } label: {
+                            Label(k.displayName + (k == currentKind ? "  ✓" : ""), systemImage: k.symbol)
+                        }
+                    }
+                    if !misfits.isEmpty {
+                        Divider()
+                        Section("Need a different room size") {
+                            ForEach(misfits) { k in
+                                Button { } label: { Label("\(k.displayName) — \(SystemSizes.describe(k, catalog: app.catalog))", systemImage: k.symbol) }
+                                    .disabled(true)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(currentKind?.displayName ?? "Empty", systemImage: currentKind?.symbol ?? "square.dashed")
+                }
+                .fixedSize()
+            }
+            Text("Only systems FTL has \(target.w)×\(target.h) room art for are offered.")
+                .font(.caption).foregroundStyle(.secondary)
+            if let k = currentKind, !SystemSizes.fits(k, w: target.w, h: target.h, catalog: app.catalog) {
+                Label("\(k.displayName) doesn't fit a \(target.w)×\(target.h) room (FTL has \(SystemSizes.describe(k, catalog: app.catalog))). Resize the room or pick another system.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
             }
             if current.contains(where: { $0.kind == .medbay }) {
                 Toggle("Clone Bay can be bought instead", isOn: Binding(
