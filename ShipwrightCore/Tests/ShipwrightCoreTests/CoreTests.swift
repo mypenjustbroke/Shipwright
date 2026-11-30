@@ -80,10 +80,10 @@ final class ValidatorTests: XCTestCase {
 
 final class ArtTests: XCTestCase {
     func testEveryHullCombinationRenders() {
-        XCTAssertEqual(HullParams.combinations, 216)
+        XCTAssertEqual(HullParams.combinations, 891)
         var s = sampleShip()
         for style in HullStyle.allCases {
-            for n in 0..<3 { for t in 0..<3 { for f in 0..<3 { for p in 0..<2 {
+            for n in 0..<3 { for t in 0..<3 { for f in 0..<3 { for p in 0..<3 {
                 s.art = .generated(HullParams(style: style, nose: n, tail: t, fins: f, pods: p))
                 guard let h = HullGenerator.generate(s) else { return XCTFail("no hull for \(style) \(n)\(t)\(f)\(p)") }
                 // hull must cover the whole room grid
@@ -122,7 +122,7 @@ final class ArtTests: XCTestCase {
         for style in HullStyle.allCases {
             for v in 0..<3 {
                 var s = sampleShip(style: style)
-                s.art = .generated(HullParams(style: style, nose: v, tail: v, fins: v, pods: v % 2))
+                s.art = .generated(HullParams(style: style, nose: v, tail: v, fins: v, pods: v))
                 let b = try XCTUnwrap(ArtRenderer.render(s))
                 let cv = Canvas(w: b.hull.width + 20, h: b.hull.height * 2 + 30)
                 cv.ctx.setFillColor(CGColor(srgbRed: 0.12, green: 0.13, blue: 0.2, alpha: 1))

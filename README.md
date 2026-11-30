@@ -7,9 +7,18 @@ doesn't work on Apple-Silicon Macs.
   (incl. buyable ones), place weapon mounts, set loadout, crew, hull, reactor.
 - **Tweak existing ships** — open any of the 28 player ships straight from your `ftl.dat`,
   with their original art.
-- **Generated hull art** — the hull is built around your exact room layout from a fixed kit:
-  4 styles × 3 noses × 3 engines × 3 fins × 2 weapon pods = **216 looks**. Floor, cloak glow,
-  shield bubble, wreckage pieces and hangar thumbnail are generated to match.
+- **Generated pixel-art hulls** in the style of FTL's own ships (hard edges, flat top-lit shading
+  bands, 1-px outlines, bevelled plate seams), built around your exact room layout: 11 styles ×
+  3 noses × 3 engines × 3 fins × 3 weapon pods, plus a **Customization** tab — pixel scale (1×/2×/3×),
+  hull/accent/glow colours, stripes, panel lines, greebles, lit windows, weathering, fin emblems and
+  a painted registration. Floor, cloak glow, shield bubble, wreckage and hangar thumbnail match.
+- **Weapons drawn exactly where FTL draws them** (real game sprites on the canvas); pods/cradles are
+  sized to each weapon; mount layout presets (top & bottom, all on top, underneath, wing tips,
+  forward battery).
+- **Crew stations** — pick where each starting crew member begins. FTL has no per-crew room
+  setting; it seats crew in blueprint order at Piloting → Engines → Shields → Weapons → Sensors →
+  Doors, so Shipwright orders the `<crewCount>` lines to land everyone where you chose
+  (that seating order is our understanding of the game — confirm in the hangar).
 - **Bring your own art** — import a PNG and drag it under the rooms.
 - **Export a Slipstream `.ftl` mod** that replaces one hangar slot. A validator blocks exports
   that would break the game. Your game files are never touched.

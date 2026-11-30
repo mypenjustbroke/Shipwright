@@ -40,26 +40,51 @@ public extension Ship {
         }
     }
 
-    /// Place `weaponSlots` mounts along the top and bottom of the hull, front half, alternating.
-    mutating func autoPlaceMounts() {
+    /// Re-place `weaponSlots` mounts using a layout preset, hugging the hull edge.
+    mutating func autoPlaceMounts(_ layout: MountLayout = .sides) {
         guard let gb = gridBounds else { return }
-        let T = tileSize
+        let T = tileSize, edge = 12
         let n = max(1, weaponSlots)
         let cols = gb.maxX - gb.minX
+        func column(_ frac: Double) -> Int { gb.minX + min(cols - 1, max(0, Int(Double(cols) * frac))) }
+        func extent(_ col: Int) -> (top: Int, bottom: Int) {
+            let rs = rooms.filter { $0.x <= col && col < $0.x + $0.w }
+            return ((rs.map(\.y).min() ?? gb.minY) * T, (rs.map { $0.y + $0.h }.max() ?? gb.maxY) * T)
+        }
+        func top(_ frac: Double, dx: Int = 0) -> WeaponMount {
+            let col = column(frac); return WeaponMount(x: col * T + T / 2 + dx, y: extent(col).top - edge, rotate: true, mirror: true, slide: .up)
+        }
+        func bottom(_ frac: Double, dx: Int = 0) -> WeaponMount {
+            let col = column(frac); return WeaponMount(x: col * T + T / 2 + dx, y: extent(col).bottom + edge, rotate: true, mirror: false, slide: .down)
+        }
+        func spread(_ i: Int, _ count: Int, _ a: Double, _ b: Double) -> Double {
+            count <= 1 ? (a + b) / 2 : a + (b - a) * Double(i) / Double(count - 1)
+        }
         var result: [WeaponMount] = []
-        let perSide = (n + 1) / 2
-        for i in 0..<n {
-            let top = i % 2 == 0
-            let k = i / 2
-            // spread across 40%..85% of the ship's length
-            let frac = perSide == 1 ? 0.62 : 0.4 + 0.45 * Double(k) / Double(perSide - 1)
-            let col = gb.minX + min(cols - 1, Int(Double(cols) * frac))
-            let rows = rooms.filter { $0.x <= col && col < $0.x + $0.w }
-            let minY = rows.map(\.y).min() ?? gb.minY
-            let maxY = rows.map { $0.y + $0.h }.max() ?? gb.maxY
-            let x = col * T + T / 2
-            result.append(top ? WeaponMount(x: x, y: minY * T - 14, rotate: true, mirror: true, slide: .up)
-                              : WeaponMount(x: x, y: maxY * T + 14, rotate: true, mirror: false, slide: .down))
+        switch layout {
+        case .sides:
+            let perSide = (n + 1) / 2
+            for i in 0..<n { let f = spread(i / 2, perSide, 0.4, 0.85); result.append(i % 2 == 0 ? top(f) : bottom(f)) }
+        case .dorsal:
+            for i in 0..<n { result.append(top(spread(i, n, 0.3, 0.85))) }
+        case .ventral:
+            for i in 0..<n { result.append(bottom(spread(i, n, 0.3, 0.85))) }
+        case .wings:
+            // out on the fin tips near the tail, stacked outward
+            for i in 0..<n {
+                let k = i / 2, f = 0.22
+                var m = i % 2 == 0 ? top(f, dx: 10) : bottom(f, dx: 10)
+                m.y += (i % 2 == 0 ? -1 : 1) * (38 + k * 18)
+                result.append(m)
+            }
+        case .forward:
+            // stacked ahead of the bow, firing forward
+            let col = column(0.97), ext = extent(col)
+            let midY = (ext.top + ext.bottom) / 2
+            for i in 0..<n {
+                let off = (i - (n - 1) / 2) * 18 - (n % 2 == 0 ? 9 : 0)
+                result.append(WeaponMount(x: (col + 1) * T - 6, y: midY + off, rotate: true, mirror: off < 0, slide: .right))
+            }
         }
         mounts = result
     }
@@ -122,4 +147,41 @@ public extension Ship {
 
 extension SystemKind {
     var isOptionalByDefault: Bool { [.clonebay, .teleporter, .artillery, .battery, .mind, .hacking].contains(self) }
+}
+
+public extension SystemKind {
+    /// Position in the systemList of every vanilla player ship.
+    var vanillaOrder: Int {
+        [SystemKind.pilot, .doors, .sensors, .medbay, .clonebay, .oxygen, .shields, .engines, .weapons, .drones,
+         .teleporter, .artillery, .cloaking, .battery, .mind, .hacking].firstIndex(of: self) ?? 99
+    }
+}
+
+public enum MountLayout: String, CaseIterable, Identifiable, Sendable {
+    case sides, dorsal, ventral, wings, forward
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .sides: return "Top & bottom"
+        case .dorsal: return "All on top"
+        case .ventral: return "All underneath"
+        case .wings: return "Wing tips"
+        case .forward: return "Forward battery"
+        }
+    }
+}
+
+public extension WeaponMount {
+    /// Which side of the hull the weapon hangs from (sets mirror + slide together).
+    enum Side: String, CaseIterable { case top, bottom, front }
+    var side: Side {
+        get { slide == .right ? .front : (mirror ? .top : .bottom) }
+        set {
+            switch newValue {
+            case .top: mirror = true; slide = .up; rotate = true
+            case .bottom: mirror = false; slide = .down; rotate = true
+            case .front: slide = .right; rotate = true
+            }
+        }
+    }
 }

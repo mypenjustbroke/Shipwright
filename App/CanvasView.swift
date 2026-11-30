@@ -98,10 +98,10 @@ struct CanvasView: View {
 
         // hull + floor
         if let p = preview {
-            ctx.draw(Image(decorative: p.hull, scale: 1),
+            ctx.draw(Image(decorative: p.hull, scale: 1).interpolation(.none),
                      in: CGRect(x: p.x, y: p.y, width: p.hull.width, height: p.hull.height))
             if let f = p.floor {
-                ctx.draw(Image(decorative: f, scale: 1), in: CGRect(x: p.fx, y: p.fy, width: f.width, height: f.height))
+                ctx.draw(Image(decorative: f, scale: 1).interpolation(.none), in: CGRect(x: p.fx, y: p.fy, width: f.width, height: f.height))
             }
             if showShield {
                 let e = ship.ellipse ?? DerivedArt.autoEllipse(hullX: p.x, hullY: p.y, hullW: p.hull.width,
@@ -156,6 +156,30 @@ struct CanvasView: View {
             ctx.fill(Path(roundedRect: r, cornerRadius: 1.5), with: .color(color))
             ctx.stroke(Path(roundedRect: r, cornerRadius: 1.5), with: .color(.black), lineWidth: 1)
             if selection == .door(d.id) { ctx.stroke(Path(r.insetBy(dx: -3, dy: -3)), with: .color(.accentColor), lineWidth: 2) }
+        }
+
+        // weapons, drawn exactly where FTL draws them
+        for (i, m) in ship.mounts.enumerated() {
+            if i < ship.weapons.count, let catalog, let img = WeaponSpriteCache.image(ship.weapons[i], m, catalog) {
+                let p = catalog.weaponArt(forWeapon: ship.weapons[i])!.placement(for: m)
+                ctx.draw(Image(decorative: img, scale: 1).interpolation(.none), in: p.rect)   // crisp game pixels
+            } else {
+                let r = HullGenerator.defaultFootprint(m)
+                ctx.stroke(Path(roundedRect: r, cornerRadius: 2), with: .color(.white.opacity(0.35)),
+                           style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+        }
+
+        // starting crew at their stations
+        let placement = CrewPlacement.resolve(ship)
+        var perRoom: [UUID: Int] = [:]
+        for (k, st) in placement.landsAt.enumerated() {
+            guard let st, let sys = ship.systems.first(where: { $0.kind == st }), let room = ship.room(id: sys.roomID) else { continue }
+            let n = perRoom[room.id, default: 0]; perRoom[room.id] = n + 1
+            let rr = rect(room)
+            let c = CGRect(x: rr.minX + 4 + CGFloat(n) * 14, y: rr.minY + 4, width: 12, height: 12)
+            ctx.fill(Path(ellipseIn: c), with: .color(speciesColor(placement.order[k])))
+            ctx.stroke(Path(ellipseIn: c), with: .color(.black), lineWidth: 1.5)
         }
 
         // mounts
@@ -324,6 +348,33 @@ struct CanvasView: View {
         case .none: break
         }
         draft = nil
+    }
+}
+
+/// Transformed weapon sprites, cached per weapon + orientation.
+enum WeaponSpriteCache {
+    private static var cache: [String: CGImage] = [:]
+    static func image(_ weapon: String, _ m: WeaponMount, _ catalog: GameCatalog) -> CGImage? {
+        let key = "\(weapon)|\(m.rotate)|\(m.mirror)"
+        if let c = cache[key] { return c }
+        guard let art = catalog.weaponArt(forWeapon: weapon) else { return nil }
+        let img = art.transformed(for: m)
+        cache[key] = img
+        return img
+    }
+}
+
+func speciesColor(_ s: String) -> Color {
+    switch s {
+    case "human": return Color(red: 0.93, green: 0.78, blue: 0.62)
+    case "engi": return Color(red: 0.55, green: 0.85, blue: 0.35)
+    case "mantis": return Color(red: 0.75, green: 0.9, blue: 0.3)
+    case "rock": return Color(red: 0.8, green: 0.45, blue: 0.2)
+    case "slug": return Color(red: 0.7, green: 0.5, blue: 0.85)
+    case "energy": return Color(red: 0.95, green: 0.95, blue: 0.4)
+    case "crystal": return Color(red: 0.5, green: 0.75, blue: 1)
+    case "anaerobic": return Color(red: 0.6, green: 0.62, blue: 0.68)
+    default: return .white
     }
 }
 

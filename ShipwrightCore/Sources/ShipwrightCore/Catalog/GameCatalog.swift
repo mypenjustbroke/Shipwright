@@ -8,6 +8,8 @@ public struct CatalogItem: Hashable, Identifiable, Sendable {
     public var title: String
     public var power: Int
     public var detail: String
+    /// Boss/flagship or enemy-only gear the game never offers the player.
+    public var enemyOnly: Bool = false
 }
 
 public struct PlayerShipEntry: Hashable, Identifiable, Sendable {
@@ -33,6 +35,11 @@ public final class GameCatalog: @unchecked Sendable {
     /// Interior room image name (e.g. "room_pilot_2") → size in tiles.
     public private(set) var interiorImages: [String: (w: Int, h: Int)] = [:]
     private var shipElements: [String: XMLElement] = [:]
+    var weaponArtName: [String: String] = [:]
+    var weaponAnims: [String: WeaponAnimDef] = [:]
+    var animSheets: [String: AnimSheetDef] = [:]
+    var weaponArtCache: [String: WeaponArt] = [:]
+    let artLock = NSLock()
 
     static let blueprintFiles = ["blueprints.xml", "dlcBlueprints.xml", "dlcBlueprintsOverwrite.xml"]
     static let playerSlotOrder = ["HARD", "CIRCLE", "FED", "ENERGY", "MANTIS", "JELLY", "ROCK", "STEALTH",
@@ -61,6 +68,24 @@ public final class GameCatalog: @unchecked Sendable {
         try loadTexts()
         try loadBlueprints()
         loadInteriorImages()
+        loadAnimations()
+    }
+
+    private func loadAnimations() {
+        for file in ["data/animations.xml", "data/dlcAnimations.xml"] where archive.contains(file) {
+            guard let root = try? FTLXML.parse(archive.readString(file)) else { continue }
+            for e in root.descendants(named: "animSheet") {
+                guard let n = e.attr("name"), let fw = e.intAttr("fw"), let fh = e.intAttr("fh"),
+                      let path = e.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) else { continue }
+                animSheets[n] = AnimSheetDef(path: path, fw: fw, fh: fh)
+            }
+            for e in root.descendants(named: "weaponAnim") {
+                guard let n = e.attr("name"), let sheet = e.childText("sheet") else { continue }
+                let d = e.child("desc"), m = e.child("mountPoint")
+                weaponAnims[n] = WeaponAnimDef(sheet: sheet, frameX: d?.intAttr("x") ?? 0, frameY: d?.intAttr("y") ?? 0,
+                                               mountX: m?.intAttr("x") ?? 0, mountY: m?.intAttr("y") ?? 0)
+            }
+        }
     }
 
     public func text(_ id: String?) -> String? { id.flatMap { texts[$0] } }
@@ -94,8 +119,10 @@ public final class GameCatalog: @unchecked Sendable {
                 guard !title.isEmpty else { continue }
                 let type = e.childText("type") ?? ""
                 let missiles = e.childInt("missiles") ?? 0
+                if let art = e.childText("weaponArt") { weaponArtName[n] = art }
+                let enemyOnly = n.hasPrefix("ARTILLERY_") || n.contains("BOSS") || e.attr("NOLOC") == "1"
                 weaponMap[n] = CatalogItem(name: n, title: title, power: e.childInt("power") ?? 0,
-                                           detail: type + (missiles > 0 ? " · uses missiles" : ""))
+                                           detail: type + (missiles > 0 ? " · uses missiles" : ""), enemyOnly: enemyOnly)
             }
             for e in root.descendants(named: "droneBlueprint") {
                 guard let n = e.attr("name") else { continue }

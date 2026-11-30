@@ -117,7 +117,11 @@ public struct CrewEntry: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var species: String
     public var count: Int
-    public init(id: UUID = UUID(), species: String, count: Int) { self.id = id; self.species = species; self.count = count }
+    /// Station this crew member starts at (only meaningful when count == 1).
+    public var station: SystemKind?
+    public init(id: UUID = UUID(), species: String, count: Int, station: SystemKind? = nil) {
+        self.id = id; self.species = species; self.count = count; self.station = station
+    }
 }
 
 public struct ShieldEllipse: Codable, Hashable, Sendable {
@@ -148,7 +152,7 @@ public struct GibPiece: Codable, Hashable, Sendable {
 }
 
 public enum HullStyle: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
-    case federation, engi, zoltan, rebel
+    case federation, engi, zoltan, rebel, mantis, rock, slug, crystal, lanius, pirate, auto
     public var id: String { rawValue }
     public var displayName: String {
         switch self {
@@ -156,19 +160,103 @@ public enum HullStyle: String, Codable, CaseIterable, Hashable, Sendable, Identi
         case .engi: return "Engi"
         case .zoltan: return "Zoltan"
         case .rebel: return "Rebel"
+        case .mantis: return "Mantis"
+        case .rock: return "Rock"
+        case .slug: return "Slug"
+        case .crystal: return "Crystal"
+        case .lanius: return "Lanius"
+        case .pirate: return "Pirate"
+        case .auto: return "Auto-ship"
         }
     }
 }
 
-/// The fixed hull kit: 4 styles × 3 noses × 3 tails × 3 fins × 2 pods = 216 looks.
+/// Every generated hull is pixel art. `.smooth` only exists so older files still decode (renders as `.pixel`).
+public enum HullRender: String, Codable, CaseIterable, Hashable, Sendable {
+    case pixel, pixel2, pixel3, smooth
+    public static var choices: [HullRender] { [.pixel, .pixel2, .pixel3] }
+    public var displayName: String {
+        switch self {
+        case .pixel, .smooth: return "FTL pixel art (1×)"
+        case .pixel2: return "Chunky pixels (2×)"
+        case .pixel3: return "Extra chunky (3×)"
+        }
+    }
+    public var scale: Int { switch self { case .pixel, .smooth: return 1; case .pixel2: return 2; case .pixel3: return 3 } }
+}
+
+public enum Amount: String, Codable, CaseIterable, Hashable, Sendable {
+    case none, light, heavy
+    public var displayName: String { rawValue.capitalized }
+}
+
+public enum StripeStyle: String, Codable, CaseIterable, Hashable, Sendable {
+    case styleDefault, none, solid, double, dashed, chevron, segmented
+    public var displayName: String { self == .styleDefault ? "Style default" : rawValue.capitalized }
+}
+
+public enum Emblem: String, Codable, CaseIterable, Hashable, Sendable {
+    case none, star, ring, chevron, skull, gear, wings, bolt
+    public var displayName: String { rawValue.capitalized }
+}
+
+/// Flair options from the Customization tab. Every field has a default so older files load.
+public struct HullLook: Codable, Hashable, Sendable {
+    public var render: HullRender = .pixel
+    public var primaryHex: String?          // nil = style colour
+    public var accentHex: String?
+    public var glowHex: String?
+    public var stripe: StripeStyle = .styleDefault
+    public var panelLines: Amount = .light
+    public var greebles: Amount = .light
+    public var windows: Amount = .none
+    public var weathering: Amount = .none
+    public var emblem: Emblem = .none
+    public var registration: String = ""
+    public var outline: Int = 2              // 1…3 px
+
+    public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = HullLook()
+        render = try c.decodeIfPresent(HullRender.self, forKey: .render) ?? d.render
+        primaryHex = try c.decodeIfPresent(String.self, forKey: .primaryHex)
+        accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex)
+        glowHex = try c.decodeIfPresent(String.self, forKey: .glowHex)
+        stripe = try c.decodeIfPresent(StripeStyle.self, forKey: .stripe) ?? d.stripe
+        panelLines = try c.decodeIfPresent(Amount.self, forKey: .panelLines) ?? d.panelLines
+        greebles = try c.decodeIfPresent(Amount.self, forKey: .greebles) ?? d.greebles
+        windows = try c.decodeIfPresent(Amount.self, forKey: .windows) ?? d.windows
+        weathering = try c.decodeIfPresent(Amount.self, forKey: .weathering) ?? d.weathering
+        emblem = try c.decodeIfPresent(Emblem.self, forKey: .emblem) ?? d.emblem
+        registration = try c.decodeIfPresent(String.self, forKey: .registration) ?? d.registration
+        outline = try c.decodeIfPresent(Int.self, forKey: .outline) ?? d.outline
+    }
+}
+
+/// The fixed hull kit: 11 styles × 3 noses × 3 tails × 3 fins × 3 pods = 891 base looks.
 public struct HullParams: Codable, Hashable, Sendable {
-    public static let noseCount = 3, tailCount = 3, finCount = 3, podCount = 2
+    public static let noseCount = 3, tailCount = 3, finCount = 3, podCount = 3
     public static var combinations: Int { HullStyle.allCases.count * noseCount * tailCount * finCount * podCount }
 
     public var style: HullStyle
     public var nose: Int, tail: Int, fins: Int, pods: Int
-    public init(style: HullStyle = .federation, nose: Int = 0, tail: Int = 0, fins: Int = 0, pods: Int = 0) {
-        self.style = style; self.nose = nose; self.tail = tail; self.fins = fins; self.pods = pods
+    public var look: HullLook = HullLook()
+    public init(style: HullStyle = .federation, nose: Int = 0, tail: Int = 0, fins: Int = 0, pods: Int = 0,
+                look: HullLook = HullLook()) {
+        self.style = style; self.nose = nose; self.tail = tail; self.fins = fins; self.pods = pods; self.look = look
+    }
+
+    private enum CodingKeys: String, CodingKey { case style, nose, tail, fins, pods, look }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        style = try c.decodeIfPresent(HullStyle.self, forKey: .style) ?? .federation
+        nose = try c.decodeIfPresent(Int.self, forKey: .nose) ?? 0
+        tail = try c.decodeIfPresent(Int.self, forKey: .tail) ?? 0
+        fins = try c.decodeIfPresent(Int.self, forKey: .fins) ?? 0
+        pods = try c.decodeIfPresent(Int.self, forKey: .pods) ?? 0
+        look = try c.decodeIfPresent(HullLook.self, forKey: .look) ?? HullLook()
     }
     public static func random<G: RandomNumberGenerator>(using g: inout G) -> HullParams {
         HullParams(style: HullStyle.allCases.randomElement(using: &g)!,

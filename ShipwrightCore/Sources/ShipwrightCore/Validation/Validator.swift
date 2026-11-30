@@ -70,6 +70,23 @@ public enum Validator {
         if ship.drones.count > ship.droneSlots { err("More starting drones than drone slots.") }
         if ship.augments.count > 3 { err("At most 3 augments.") }
         if ship.crewTotal < 1 { err("The ship needs at least one crew member.") }
+        var stationSeen = Set<SystemKind>()
+        for c in ship.crew {
+            guard let st = c.station else { continue }
+            if c.count != 1 { err("Crew assigned to \(st.displayName) must be a single crew member.") }
+            if !stationSeen.insert(st).inserted { err("Two crew members are assigned to \(st.displayName).") }
+        }
+        if ship.crew.contains(where: { $0.station != nil }) {
+            let r = CrewPlacement.resolve(ship)
+            for st in Set(r.unmet) {
+                let open = CrewPlacement.openStations(ship)
+                if !open.contains(st) {
+                    warn("Nobody can start at \(st.displayName): the ship has no \(st.displayName) at start.")
+                } else {
+                    warn("The crew member for \(st.displayName) will start somewhere else: FTL seats crew in order (\(open.map(\.displayName).joined(separator: " → "))), so every earlier station needs someone too.")
+                }
+            }
+        }
         if ship.crewTotal > 8 { err("At most 8 crew.") }
         if !(1...30).contains(ship.maxPower) { err("Reactor must be 1–30.") }
         if ship.health < 1 { err("Hull must be at least 1.") }
@@ -80,8 +97,20 @@ public enum Validator {
         if !ship.drones.isEmpty && !started.contains(.drones) { warn("Starting drones but no Drone Control at start.") }
         if let c = catalog {
             let wp = ship.weapons.compactMap { c.weapon($0)?.power }.reduce(0, +)
-            if let ws = ship.systems.first(where: { $0.kind == .weapons && $0.start }), wp > ws.power {
-                warn("Starting weapons need \(wp) power but Weapons is level \(ws.power).")
+            let wsys = ship.systems.first(where: { $0.kind == .weapons })
+            if let ws = wsys {
+                for w in ship.weapons {
+                    guard let item = c.weapon(w), item.power > ws.kind.maxPower || (ws.start && item.power > ws.power) else { continue }
+                    err("\(item.title) needs \(item.power) power but Weapons starts at level \(ws.power) — it can never be powered, so its hotkey does nothing. Raise Weapons to \(item.power) or pick another weapon.")
+                }
+                if ws.start && wp > ws.power {
+                    warn("All starting weapons together need \(wp) power; Weapons level \(ws.power) can only run some of them at once.")
+                }
+            }
+            for w in ship.weapons {
+                if let item = c.weapon(w), item.enemyOnly {
+                    err("\(item.title) (\(w)) is an enemy/flagship-only weapon. The game never gives it to players and it can break weapon controls — pick a player weapon.")
+                }
             }
             for w in ship.weapons where c.weapon(w) == nil {
                 err("Unknown weapon \(w).")

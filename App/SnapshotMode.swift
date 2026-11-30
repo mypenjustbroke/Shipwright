@@ -25,6 +25,11 @@ enum SnapshotMode {
         generated.ship = Ship.starter(slot: "PLAYER_SHIP_CIRCLE", catalog: catalog)
         generated.ship.name = "The Stiletto"
         generated.ship.art = .generated(HullParams(style: .engi, nose: 0, tail: 0, fins: 0, pods: 0))
+        generated.ship.weapons = ["LASER_BURST_3", "MISSILES_2_PLAYER", "BOMB_BREACH_1"].filter { catalog?.weapon($0) != nil }
+        generated.ship.crew = [CrewEntry(species: "crystal", count: 1, station: .pilot),
+                               CrewEntry(species: "engi", count: 1, station: .weapons),
+                               CrewEntry(species: "rock", count: 2)]
+        generated.ship.systems.indices.forEach { if generated.ship.systems[$0].kind == .weapons { generated.ship.systems[$0].power = 4 } }
 
         var shots: [(String, AnyView, CGSize)] = [
             ("editor_generated", AnyView(EditorHarness(doc: generated, tab: .hull)), CGSize(width: 1400, height: 820)),
@@ -38,10 +43,18 @@ enum SnapshotMode {
             var d = ShipDocument(); d.needsSetup = false; d.ship = kestrel
             shots.append(("editor_imported_kestrel", AnyView(EditorHarness(doc: d, tab: .ship)), CGSize(width: 1400, height: 820)))
         }
-        for style in HullStyle.allCases {
+        shots.append(("editor_customize", AnyView(EditorHarness(doc: generated, tab: .customize)), CGSize(width: 1400, height: 1000)))
+        let looks: [(String, HullStyle, (inout HullLook) -> Void)] = [
+            ("look_fed_plain", .federation, { _ in }),
+            ("look_pirate_weathered", .pirate, { $0.weathering = .heavy; $0.emblem = .skull; $0.registration = "D-761"; $0.greebles = .heavy }),
+            ("look_crystal_chunky", .crystal, { $0.render = .pixel2; $0.windows = .heavy; $0.emblem = .star }),
+            ("look_mantis_rails", .mantis, { $0.stripe = .double; $0.panelLines = .heavy }),
+        ]
+        for (name, style, tweak) in looks {
             var d = generated
-            d.ship.art = .generated(HullParams(style: style, nose: 1, tail: 1, fins: 1, pods: 1))
-            shots.append(("style_\(style.rawValue)", AnyView(EditorHarness(doc: d, tab: .hull)), CGSize(width: 1400, height: 820)))
+            var look = HullLook(); tweak(&look)
+            d.ship.art = .generated(HullParams(style: style, nose: name.count % 3, tail: name.count % 3, fins: 1, pods: name == "look_mantis_rails" ? 2 : 1, look: look))
+            shots.append((name, AnyView(EditorHarness(doc: d, tab: .hull)), CGSize(width: 1400, height: 820)))
         }
 
         for (name, view, size) in shots {

@@ -1,34 +1,57 @@
 import Foundation
 import CoreGraphics
+import CoreText
 
 struct StylePalette {
     var light: RGB, mid: RGB, dark: RGB, outline: RGB
     var accent: RGB, accentDark: RGB, glow: RGB, glass: RGB
-    enum Pattern { case solid, dashed, chevron, segmented }
-    var pattern: Pattern
+    var pattern: StripeStyle
     var margin: Int        // body margin around rooms (px)
     var seamSpacing: Int   // panel seam spacing (px)
+    var rust: Bool = false
 
     static func of(_ s: HullStyle) -> StylePalette {
+        func p(_ l: RGB, _ m: RGB, _ d: RGB, _ o: RGB, _ a: RGB, _ ad: RGB, _ g: RGB, _ gl: RGB,
+               _ pat: StripeStyle, _ margin: Int, _ seam: Int, rust: Bool = false) -> StylePalette {
+            StylePalette(light: l, mid: m, dark: d, outline: o, accent: a, accentDark: ad, glow: g, glass: gl,
+                         pattern: pat, margin: margin, seamSpacing: seam, rust: rust)
+        }
         switch s {
-        case .federation:
-            return StylePalette(light: RGB(218, 216, 206), mid: RGB(178, 176, 166), dark: RGB(122, 120, 112),
-                                outline: RGB(30, 30, 32), accent: RGB(214, 112, 72), accentDark: RGB(150, 70, 44),
-                                glow: RGB(255, 186, 96), glass: RGB(40, 64, 84), pattern: .solid, margin: 16, seamSpacing: 70)
-        case .engi:
-            return StylePalette(light: RGB(198, 212, 216), mid: RGB(150, 166, 172), dark: RGB(96, 110, 118),
-                                outline: RGB(22, 28, 34), accent: RGB(40, 190, 170), accentDark: RGB(24, 120, 110),
-                                glow: RGB(96, 230, 255), glass: RGB(28, 60, 80), pattern: .dashed, margin: 14, seamSpacing: 35)
-        case .zoltan:
-            return StylePalette(light: RGB(228, 218, 172), mid: RGB(192, 178, 122), dark: RGB(132, 120, 80),
-                                outline: RGB(42, 36, 22), accent: RGB(126, 228, 96), accentDark: RGB(70, 150, 50),
-                                glow: RGB(160, 255, 130), glass: RGB(50, 80, 40), pattern: .chevron, margin: 18, seamSpacing: 52)
-        case .rebel:
-            return StylePalette(light: RGB(152, 142, 140), mid: RGB(112, 102, 100), dark: RGB(72, 64, 62),
-                                outline: RGB(18, 14, 14), accent: RGB(204, 44, 40), accentDark: RGB(130, 24, 22),
-                                glow: RGB(255, 96, 60), glass: RGB(60, 30, 30), pattern: .segmented, margin: 15, seamSpacing: 44)
+        case .federation: return p(RGB(218, 216, 206), RGB(178, 176, 166), RGB(122, 120, 112), RGB(30, 30, 32), RGB(214, 112, 72), RGB(150, 70, 44), RGB(255, 186, 96), RGB(40, 64, 84), .solid, 16, 70)
+        case .engi:       return p(RGB(198, 212, 216), RGB(150, 166, 172), RGB(96, 110, 118), RGB(22, 28, 34), RGB(40, 190, 170), RGB(24, 120, 110), RGB(96, 230, 255), RGB(28, 60, 80), .dashed, 14, 35)
+        case .zoltan:     return p(RGB(228, 218, 172), RGB(192, 178, 122), RGB(132, 120, 80), RGB(42, 36, 22), RGB(126, 228, 96), RGB(70, 150, 50), RGB(160, 255, 130), RGB(50, 80, 40), .chevron, 18, 52)
+        case .rebel:      return p(RGB(152, 142, 140), RGB(112, 102, 100), RGB(72, 64, 62), RGB(18, 14, 14), RGB(204, 44, 40), RGB(130, 24, 22), RGB(255, 96, 60), RGB(60, 30, 30), .segmented, 15, 44)
+        case .mantis:     return p(RGB(200, 210, 124), RGB(152, 168, 82), RGB(98, 112, 52), RGB(30, 36, 14), RGB(232, 200, 60), RGB(160, 130, 30), RGB(255, 230, 120), RGB(60, 80, 30), .chevron, 16, 40)
+        case .rock:       return p(RGB(198, 152, 112), RGB(160, 112, 76), RGB(104, 70, 46), RGB(40, 24, 14), RGB(240, 140, 50), RGB(170, 90, 30), RGB(255, 170, 80), RGB(70, 40, 20), .segmented, 18, 56, rust: true)
+        case .slug:       return p(RGB(188, 162, 202), RGB(142, 114, 162), RGB(92, 68, 110), RGB(32, 20, 40), RGB(124, 222, 124), RGB(70, 150, 70), RGB(180, 255, 160), RGB(50, 30, 60), .dashed, 17, 46)
+        case .crystal:    return p(RGB(208, 236, 242), RGB(152, 202, 216), RGB(92, 142, 162), RGB(20, 40, 50), RGB(164, 124, 255), RGB(100, 70, 190), RGB(200, 180, 255), RGB(40, 40, 90), .chevron, 16, 30)
+        case .lanius:     return p(RGB(132, 136, 142), RGB(94, 98, 106), RGB(58, 60, 66), RGB(12, 12, 16), RGB(90, 222, 200), RGB(40, 140, 130), RGB(120, 255, 220), RGB(20, 40, 40), .solid, 15, 38)
+        case .pirate:     return p(RGB(172, 152, 122), RGB(130, 112, 88), RGB(86, 72, 56), RGB(26, 20, 14), RGB(212, 182, 62), RGB(140, 110, 30), RGB(255, 140, 40), RGB(50, 40, 20), .segmented, 15, 42, rust: true)
+        case .auto:       return p(RGB(152, 152, 158), RGB(112, 112, 118), RGB(72, 72, 78), RGB(16, 16, 18), RGB(232, 52, 52), RGB(150, 24, 24), RGB(255, 64, 40), RGB(80, 10, 10), .solid, 14, 35)
         }
     }
+
+    /// Apply Customization colour overrides.
+    func applying(_ look: HullLook) -> StylePalette {
+        var p = self
+        if let c = RGB(hex: look.primaryHex) {
+            p.mid = c; p.light = c.mix(RGB(255, 255, 255), 0.32); p.dark = c.mix(RGB(0, 0, 0), 0.36)
+        }
+        if let c = RGB(hex: look.accentHex) { p.accent = c; p.accentDark = c.mix(RGB(0, 0, 0), 0.35) }
+        if let c = RGB(hex: look.glowHex) { p.glow = c }
+        if look.stripe != .styleDefault { p.pattern = look.stripe }
+        return p
+    }
+}
+
+public extension RGB {
+    init?(hex: String?) {
+        guard var h = hex?.trimmingCharacters(in: .whitespaces), !h.isEmpty else { return nil }
+        if h.hasPrefix("#") { h.removeFirst() }
+        guard h.count == 6, let v = UInt32(h, radix: 16) else { return nil }
+        self.init(UInt8(v >> 16 & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v & 0xFF))
+    }
+    var hex: String { String(format: "#%02X%02X%02X", r, g, b) }
 }
 
 public struct HullArt {
@@ -37,20 +60,44 @@ public struct HullArt {
     public var x: Int, y: Int
 }
 
-/// Builds hull art that wraps the ship's room layout, from the fixed parts kit.
+/// Deterministic PRNG so flair (weathering) doesn't flicker between renders.
+struct SeededRNG: RandomNumberGenerator {
+    var state: UInt64
+    init(seed: UInt64) { state = seed == 0 ? 0x9E3779B97F4A7C15 : seed }
+    mutating func next() -> UInt64 {
+        state ^= state << 13; state ^= state >> 7; state ^= state << 17; return state
+    }
+}
+
+/// Builds hull art that wraps the ship's room layout, from the fixed parts kit plus flair.
 public enum HullGenerator {
-    public static func generate(_ ship: Ship) -> HullArt? {
+    /// Default weapon footprint (a basic laser) used where a mount has no weapon art.
+    public static func defaultFootprint(_ m: WeaponMount) -> CGRect {
+        WeaponPlacement(mount: m, frameW: 16, frameH: 60, anchorX: 2, anchorY: 44).rect
+    }
+
+    /// Palette for a style with Customization overrides (used by the UI for swatches).
+    public static func paletteHexes(_ style: HullStyle) -> (hull: String, accent: String, glow: String) {
+        let p = StylePalette.of(style)
+        return (p.mid.hex, p.accent.hex, p.glow.hex)
+    }
+
+    /// - Parameter footprints: per mount, where the weapon sprite will be drawn (grid space).
+    public static func generate(_ ship: Ship, footprints: [CGRect]? = nil) -> HullArt? {
         guard case .generated(let params) = ship.art, let gb = ship.gridBounds else { return nil }
-        let pal = StylePalette.of(params.style)
+        let look = params.look
+        let pal = StylePalette.of(params.style).applying(look)
         let T = tileSize
-        let padL = 170, padR = 190, padT = 120, padB = 120
+        let padL = 170, padR = 190, padT = 130, padB = 130
         let gx0 = gb.minX * T, gy0 = gb.minY * T
         let W = (gb.maxX - gb.minX) * T + padL + padR
         let H = (gb.maxY - gb.minY) * T + padT + padB
-        // canvas pixel = grid pixel - origin
         let ox = gx0 - padL, oy = gy0 - padT
         func cx(_ gx: Int) -> Int { gx - ox }
         func cy(_ gy: Int) -> Int { gy - oy }
+        var seed: UInt64 = 1469598103934665603
+        for r in ship.rooms { for v in [r.x, r.y, r.w, r.h] { seed = (seed ^ UInt64(bitPattern: Int64(v))) &* 1099511628211 } }
+        var rng = SeededRNG(seed: seed)
 
         // ---- body silhouette: rooms + margin, smoothed
         var raw = Mask(w: W, h: H)
@@ -79,7 +126,10 @@ public enum HullGenerator {
 
         let canvas = Canvas(w: W, h: H)
         let c = canvas.ctx
+        c.setShouldAntialias(false)          // FTL art is hard-edged pixel art
+        c.interpolationQuality = .none
         let ol = pal.outline.cg
+        let lw = CGFloat(max(1, min(3, look.outline)))
         func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
 
         // ---- fins (behind body)
@@ -87,149 +137,350 @@ public enum HullGenerator {
         let finExtent = columnExtent(Int(finX + bodyLen * 0.12)) ?? (bb.minY, bb.maxY)
         let topY = Double(finExtent.top) + 4, botY = Double(finExtent.bottom) - 4
         let finLen = min(bodyLen * 0.34, 190)
+        var finCenters: [CGPoint] = []
         for side in [-1.0, 1.0] {
             let edge = side < 0 ? topY : botY
-            func fy(_ d: Double) -> Double { edge + side * d }   // d > 0 = outward
+            func fy(_ d: Double) -> Double { edge + side * d }
             var pts: [CGPoint]
             switch params.fins {
-            case 0: // swept
-                pts = [P(finX, fy(-8)), P(finX + finLen, fy(-8)), P(finX + finLen * 0.45, fy(52)), P(finX + finLen * 0.18, fy(52)), P(finX - 6, fy(20))]
-            case 1: // stubby wings
-                pts = [P(finX, fy(-8)), P(finX + finLen * 0.9, fy(-8)), P(finX + finLen * 0.8, fy(30)), P(finX + finLen * 0.1, fy(34))]
-            default: // forward-swept
-                pts = [P(finX, fy(-8)), P(finX + finLen * 0.85, fy(-8)), P(finX + finLen * 1.05, fy(46)), P(finX + finLen * 0.78, fy(50)), P(finX + 10, fy(14))]
+            case 0: pts = [P(finX, fy(-8)), P(finX + finLen, fy(-8)), P(finX + finLen * 0.45, fy(52)), P(finX + finLen * 0.18, fy(52)), P(finX - 6, fy(20))]
+            case 1: pts = [P(finX, fy(-8)), P(finX + finLen * 0.9, fy(-8)), P(finX + finLen * 0.8, fy(30)), P(finX + finLen * 0.1, fy(34))]
+            default: pts = [P(finX, fy(-8)), P(finX + finLen * 0.85, fy(-8)), P(finX + finLen * 1.05, fy(46)), P(finX + finLen * 0.78, fy(50)), P(finX + 10, fy(14))]
             }
-            c.fillPolygon(pts, pal.dark.cg, stroke: ol)
-            // accent edge on the fin
+            c.fillPolygon(pts, pal.dark.cg, stroke: ol, width: lw)
             let a = pts[2], b = pts[3]
             c.strokeLine([P(a.x, a.y - side * 4), P(b.x, b.y - side * 4)], pal.accent.cg, width: 3)
+            finCenters.append(CGPoint(x: finX + finLen * 0.32, y: fy(24)))
+            if look.greebles != .none {
+                let vx = finX + finLen * 0.05, vy = fy(look.greebles == .heavy ? 34 : 10)
+                c.fillRounded(CGRect(x: vx, y: vy - 4, width: 22, height: 8), radius: 1, pal.dark.mix(RGB(0, 0, 0), 0.35).cg)
+                for k in 0..<4 { c.strokeLine([P(vx + 3 + Double(k) * 5, vy - 3), P(vx + 3 + Double(k) * 5, vy + 3)], pal.mid.cg, width: 1) }
+            }
         }
 
         // ---- tail / engines (behind body)
         let tx = backX + 16
+        var engineBlock = CGRect.zero
         switch params.tail {
-        case 0: // triple nozzles
+        case 0:
             let r = CGRect(x: tx - 58, y: backCY - backHH * 0.95, width: 74, height: backHH * 1.9)
-            c.fillRounded(r, radius: 8, pal.dark.cg, stroke: ol)
+            engineBlock = r
+            c.fillRounded(r, radius: 8, pal.dark.cg, stroke: ol, width: lw)
             for k in 0..<3 {
                 let ny = backCY + (Double(k) - 1) * backHH * 0.6
                 let rr = min(14, backHH * 0.26)
                 c.fillEllipse(CGRect(x: tx - 74, y: ny - rr * 1.6, width: 18, height: rr * 3.2), pal.glow.cg(alpha: 0.35))
-                c.fillEllipse(CGRect(x: tx - 66, y: ny - rr, width: 22, height: rr * 2), pal.dark.mix(.init(0, 0, 0), 0.3).cg, stroke: ol)
+                c.fillEllipse(CGRect(x: tx - 66, y: ny - rr, width: 22, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
                 c.fillEllipse(CGRect(x: tx - 63, y: ny - rr * 0.6, width: 10, height: rr * 1.2), pal.glow.cg)
             }
-        case 1: // twin nacelles
+        case 1:
             for side in [-1.0, 1.0] {
                 let ny = backCY + side * backHH * 0.85
                 let r = CGRect(x: tx - 80, y: ny - 16, width: 150, height: 32)
-                c.fillRounded(r, radius: 14, pal.mid.cg, stroke: ol)
+                if side < 0 { engineBlock = r }
+                c.fillRounded(r, radius: 14, pal.mid.cg, stroke: ol, width: lw)
                 c.strokeLine([P(tx - 40, ny - 9), P(tx + 50, ny - 9)], pal.light.cg, width: 2)
                 c.fillEllipse(CGRect(x: tx - 92, y: ny - 12, width: 16, height: 24), pal.glow.cg(alpha: 0.4))
-                c.fillEllipse(CGRect(x: tx - 86, y: ny - 9, width: 10, height: 18), pal.glow.cg, stroke: ol)
+                c.fillEllipse(CGRect(x: tx - 86, y: ny - 9, width: 10, height: 18), pal.glow.cg, stroke: ol, width: lw)
+                if look.greebles == .heavy {
+                    for k in 0..<3 { c.fillRounded(CGRect(x: tx - 30 + Double(k) * 22, y: ny + 3, width: 14, height: 5), radius: 1, pal.dark.cg) }
+                }
             }
-        default: // ring drive
+        default:
             let ry = max(30, backHH * 1.05)
             let r = CGRect(x: tx - 62, y: backCY - ry, width: 50, height: ry * 2)
+            engineBlock = r
             c.fillEllipse(r.insetBy(dx: -6, dy: -6), pal.glow.cg(alpha: 0.25))
-            c.fillEllipse(r, pal.dark.cg, stroke: ol, width: 2)
-            c.fillEllipse(r.insetBy(dx: 10, dy: 12), pal.glow.cg, stroke: ol, width: 2)
-            c.fillRounded(CGRect(x: tx - 40, y: backCY - 10, width: 60, height: 20), radius: 4, pal.mid.cg, stroke: ol)
+            c.fillEllipse(r, pal.dark.cg, stroke: ol, width: lw)
+            c.fillEllipse(r.insetBy(dx: 10, dy: 12), pal.glow.cg, stroke: ol, width: lw)
+            c.fillRounded(CGRect(x: tx - 40, y: backCY - 10, width: 60, height: 20), radius: 4, pal.mid.cg, stroke: ol, width: lw)
         }
 
-        // ---- nose (behind body edge, overlapping it)
+        // ---- nose
         let nx = frontX - 14
         switch params.nose {
-        case 0: // spike
+        case 0:
             let len = frontHH * 1.4 + 34
-            c.fillPolygon([P(nx, frontCY - frontHH * 0.85), P(nx + len, frontCY), P(nx, frontCY + frontHH * 0.85)], pal.mid.cg, stroke: ol)
+            c.fillPolygon([P(nx, frontCY - frontHH * 0.85), P(nx + len, frontCY), P(nx, frontCY + frontHH * 0.85)], pal.mid.cg, stroke: ol, width: lw)
             c.strokeLine([P(nx + 10, frontCY - frontHH * 0.55), P(nx + len - 8, frontCY)], pal.accent.cg, width: 2)
-        case 1: // blunt armoured prow
+        case 1:
             let len = frontHH * 0.9 + 22
             c.fillPolygon([P(nx, frontCY - frontHH * 0.95), P(nx + len * 0.6, frontCY - frontHH * 0.75),
                            P(nx + len, frontCY - frontHH * 0.3), P(nx + len, frontCY + frontHH * 0.3),
-                           P(nx + len * 0.6, frontCY + frontHH * 0.75), P(nx, frontCY + frontHH * 0.95)], pal.mid.cg, stroke: ol)
+                           P(nx + len * 0.6, frontCY + frontHH * 0.75), P(nx, frontCY + frontHH * 0.95)], pal.mid.cg, stroke: ol, width: lw)
             c.strokeLine([P(nx + len * 0.6, frontCY - frontHH * 0.75), P(nx + len * 0.6, frontCY + frontHH * 0.75)], pal.dark.cg, width: 2)
-        default: // split mandibles
+        default:
             let len = frontHH * 1.2 + 40
             for side in [-1.0, 1.0] {
                 c.fillPolygon([P(nx, frontCY + side * frontHH), P(nx + len, frontCY + side * frontHH * 0.5),
                                P(nx + len * 0.85, frontCY + side * frontHH * 0.2), P(nx, frontCY + side * frontHH * 0.15)],
-                              pal.mid.cg, stroke: ol)
+                              pal.mid.cg, stroke: ol, width: lw)
             }
-            c.fillEllipse(CGRect(x: nx + len * 0.3, y: frontCY - 9, width: 18, height: 18), pal.glow.cg(alpha: 0.8), stroke: ol)
+            c.fillEllipse(CGRect(x: nx + len * 0.3, y: frontCY - 9, width: 18, height: 18), pal.glow.cg(alpha: 0.8), stroke: ol, width: lw)
         }
 
-        // ---- body fill, shading, bevel, accents
+        // ---- body fill, shading, bevel, accents, seams
         let parts = canvas.alphaMask().thresholded(1)
-        canvas.clip(to: body)
-        let grad = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
-                              colors: [pal.light.cg, pal.mid.cg, pal.dark.cg] as CFArray, locations: [0, 0.5, 1])!
-        c.drawLinearGradient(grad, start: P(0, Double(bb.minY)), end: P(0, Double(bb.maxY)), options: [])
-        canvas.unclip()
+        // flat, top-lit shading bands (FTL-style) instead of a gradient
+        let bandColors = [pal.light, pal.light.mix(pal.mid, 0.5), pal.mid, pal.mid.mix(pal.dark, 0.5), pal.dark]
+        let bandStops = [0.0, 0.18, 0.42, 0.68, 0.86, 1.01]
+        let bodyH = Double(max(1, bb.maxY - bb.minY))
+        for y in bb.minY...bb.maxY {
+            let t = Double(y - bb.minY) / bodyH
+            let k = (0..<5).first { t >= bandStops[$0] && t < bandStops[$0 + 1] } ?? 4
+            for x in bb.minX...bb.maxX where body.on(x, y) { canvas.set(x, y, bandColors[k]) }
+        }
 
         let dist = body.insideDistance()
-        let band = Double(m) - 3   // keep accents in the visible margin around rooms
+        let band = Double(m) - 3
+        let outlineW = Float(Double(max(1, min(3, look.outline))) + 0.2)
+        let seam = look.panelLines == .heavy ? max(14, pal.seamSpacing / 2) : pal.seamSpacing
         for y in 0..<H {
             for x in 0..<W {
                 let d = dist[y * W + x]
                 guard d > 0 else { continue }
-                if d < 2.2 { canvas.set(x, y, pal.outline); continue }
-                if d < 5 {
+                if d < outlineW { canvas.set(x, y, pal.outline); continue }
+                if d < outlineW + 3 {
                     let up = !body.on(x, y - 6), down = !body.on(x, y + 6)
                     let col = up ? pal.light.mix(RGB(255, 255, 255), 0.25) : down ? pal.dark.mix(RGB(0, 0, 0), 0.2) : pal.mid
                     canvas.set(x, y, col); continue
                 }
-                if Double(d) > band - 4, Double(d) < band - 1 {
-                    let on: Bool
-                    switch pal.pattern {
-                    case .solid: on = true
-                    case .dashed: on = (x / 14) % 2 == 0
-                    case .chevron: on = ((x + (y % 12)) / 10) % 3 != 0
-                    case .segmented: on = (x / 40) % 3 != 2
-                    }
-                    if on { canvas.set(x, y, pal.accent) }
-                } else if d >= 5, Double(d) < band - 4, (x + ox) % pal.seamSpacing == 0 {
-                    canvas.set(x, y, pal.dark)
+                let dd = Double(d)
+                let inBand = dd > band - 4 && dd < band - 1
+                var stripe = false
+                switch pal.pattern {
+                case .none, .styleDefault: stripe = false
+                case .solid: stripe = inBand
+                case .double: stripe = (dd > band - 5.5 && dd < band - 4) || (dd > band - 2.5 && dd < band - 1)
+                case .dashed: stripe = inBand && (x / 14) % 2 == 0
+                case .chevron: stripe = inBand && ((x + (y % 12)) / 10) % 3 != 0
+                case .segmented: stripe = inBand && (x / 40) % 3 != 2
+                }
+                if stripe { canvas.set(x, y, pal.accent); continue }
+                if look.panelLines != .none, dd < band - 4 {
+                    let sx = (x + ox) % seam
+                    if sx == 0 { canvas.set(x, y, pal.dark.mix(RGB(0, 0, 0), 0.15)) }
+                    else if sx == 1 { canvas.set(x, y, pal.light.mix(RGB(255, 255, 255), 0.15)) }
+                }
+                if look.panelLines == .heavy, dd > 6.5, dd < 7.5 { canvas.set(x, y, pal.dark.mix(pal.mid, 0.4)) }
+            }
+        }
+        // rivets along the bevel
+        if look.greebles != .none {
+            let step = look.greebles == .heavy ? 9 : 17
+            for y in 0..<H {
+                for x in stride(from: (y * 7) % step, to: W, by: step) {
+                    let d = dist[y * W + x]
+                    if d > outlineW + 3.5 && d < outlineW + 4.5 { canvas.set(x, y, pal.dark.mix(RGB(0, 0, 0), 0.25)) }
                 }
             }
         }
+        // lit windows in the top/bottom margins
+        if look.windows != .none {
+            let step = look.windows == .heavy ? 24 : 48
+            let lit = pal.glow.mix(RGB(255, 255, 230), 0.4)
+            for x in stride(from: bb.minX + 40, to: bb.maxX - 40, by: step) {
+                guard let ext = columnExtent(x) else { continue }
+                for y in [ext.top + Int(band) - 6, ext.bottom - Int(band) + 4] {
+                    guard dist[y * W + x] > outlineW + 3 else { continue }
+                    for dx in 0..<5 { for dy in 0...1 { canvas.set(x + dx, y + dy, lit) } }
+                }
+            }
+        }
+        // weathering: grime blotches + scratches (rust for pirate/rock)
+        if look.weathering != .none {
+            let n = look.weathering == .heavy ? 90 : 34
+            let grime = pal.rust ? RGB(120, 66, 30) : pal.dark.mix(RGB(0, 0, 0), 0.3)
+            for _ in 0..<n {
+                let x = Int.random(in: bb.minX...bb.maxX, using: &rng), y = Int.random(in: bb.minY...bb.maxY, using: &rng)
+                guard body.on(x, y), dist[y * W + x] > outlineW + 3 else { continue }
+                let r = Int.random(in: 2...(look.weathering == .heavy ? 7 : 4), using: &rng)
+                for yy in (y - r)...(y + r) { for xx in (x - r)...(x + r) where (xx - x) * (xx - x) + (yy - y) * (yy - y) <= r * r {
+                    guard yy >= 0, yy < H, xx >= 0, xx < W, dist[yy * W + xx] > outlineW + 3, Int.random(in: 0..<3, using: &rng) > 0 else { continue }
+                    canvas.blend(xx, yy, grime, 0.65)
+                } }
+            }
+            canvas.clip(to: body)
+            for _ in 0..<(n / 3) {
+                let x = Double.random(in: Double(bb.minX)...Double(bb.maxX), using: &rng)
+                let y = Double.random(in: Double(bb.minY)...Double(bb.maxY), using: &rng)
+                c.strokeLine([P(x, y), P(x + Double.random(in: 6...18, using: &rng), y + Double.random(in: -3...3, using: &rng))],
+                             pal.light.cg(alpha: 0.5), width: 1)
+            }
+            canvas.unclip()
+        }
         // outline just outside the body where it isn't covered by parts
-        for y in 0..<H { for x in 0..<W where !body.on(x, y) && field.at(x, y) >= 70 && !parts.on(x, y) {
+        let outerT: UInt8 = look.outline >= 3 ? 50 : look.outline == 1 ? 95 : 70
+        for y in 0..<H { for x in 0..<W where !body.on(x, y) && field.at(x, y) >= outerT && !parts.on(x, y) {
             canvas.set(x, y, pal.outline)
         } }
 
-        // ---- cockpit canopy on the nose
-        if params.nose != 2 {   // the mandible nose has its own sensor dish
+        // ---- canopy
+        if params.nose != 2 {
             let cpx = frontX + 16
             c.fillPolygon([P(cpx - 22, frontCY - 10), P(cpx + 2, frontCY - 6), P(cpx + 10, frontCY),
                            P(cpx + 2, frontCY + 6), P(cpx - 22, frontCY + 10)], pal.glass.cg, stroke: ol, width: 1.5)
             c.strokeLine([P(cpx - 18, frontCY - 6), P(cpx, frontCY - 3)], pal.light.cg(alpha: 0.8), width: 1.5)
         }
+        // antenna (heavy greebles)
+        if look.greebles == .heavy {
+            let ax = frontX - 70, ay = Double(columnExtent(Int(ax))?.top ?? bb.minY)
+            c.strokeLine([P(ax, ay + 2), P(ax - 10, ay - 22)], ol, width: 1.5)
+            c.fillEllipse(CGRect(x: ax - 13, y: ay - 26, width: 6, height: 6), pal.glow.cg, stroke: ol, width: 1)
+        }
 
-        // ---- weapon pods at mounts
-        for mnt in ship.mounts {
-            let mx = Double(cx(mnt.x)), my = Double(cy(mnt.y))
+        // ---- emblem on the fins, registration on the engines
+        if look.emblem != .none {
+            for f in finCenters { drawEmblem(look.emblem, at: f, size: 18, in: c, pal: pal) }
+        }
+        if !look.registration.isEmpty {
+            let at = engineBlock == .zero ? CGPoint(x: backX + 30, y: backCY) : CGPoint(x: engineBlock.midX, y: engineBlock.midY)
+            drawText(String(look.registration.prefix(10)).uppercased(), at: at, in: c, color: pal.light, shadow: pal.outline,
+                     vertical: engineBlock.height > engineBlock.width)
+        }
+
+        // ---- weapon cradles sized to each weapon's real footprint
+        let mid = Double(bb.minY + bb.maxY) / 2
+        for (i, mnt) in ship.mounts.enumerated() {
+            let fp = (footprints?.indices.contains(i) == true ? footprints![i] : defaultFootprint(mnt))
+                .offsetBy(dx: CGFloat(-ox), dy: CGFloat(-oy))
+            let my = Double(cy(mnt.y))
+            let up = my < mid   // top-half mount → weapon sits above it
+            let len = max(20, fp.width * 0.7)
+            let hullSide = up ? 1.0 : -1.0
             switch params.pods {
-            case 0:
-                c.fillRounded(CGRect(x: mx - 22, y: my - 8, width: 40, height: 16), radius: 4, pal.dark.cg, stroke: ol)
-                c.strokeLine([P(mx - 16, my), P(mx + 12, my)], pal.accentDark.cg, width: 2)
-            default:
-                // pylon toward the body centre line
-                let toward = my < Double(bb.minY + bb.maxY) / 2 ? 1.0 : -1.0
-                c.strokeLine([P(mx - 4, my), P(mx - 4, my + toward * 22)], pal.dark.cg, width: 6)
-                c.strokeLine([P(mx - 4, my), P(mx - 4, my + toward * 22)], ol, width: 1)
-                c.fillRounded(CGRect(x: mx - 26, y: my - 9, width: 46, height: 18), radius: 9, pal.mid.cg, stroke: ol)
-                c.strokeLine([P(mx - 18, my - 3), P(mx + 10, my - 3)], pal.light.cg, width: 2)
+            case 0: // turret pad under the weapon's base
+                let r = CGRect(x: fp.minX + 2, y: my - 4, width: len, height: 9)
+                c.fillRounded(r, radius: 3, pal.dark.cg, stroke: ol, width: lw)
+                c.strokeLine([P(r.minX + 4, r.midY), P(r.maxX - 4, r.midY)], pal.accentDark.cg, width: 2)
+            case 1: // pylon pod joined to the hull
+                let r = CGRect(x: fp.minX, y: up ? my - 2 : my - 7, width: len + 6, height: 9)
+                c.strokeLine([P(r.midX, r.midY), P(r.midX, r.midY + hullSide * 16)], pal.dark.cg, width: 6)
+                c.strokeLine([P(r.midX, r.midY), P(r.midX, r.midY + hullSide * 16)], ol, width: 1)
+                c.fillRounded(r, radius: 4.5, pal.mid.cg, stroke: ol, width: lw)
+                c.strokeLine([P(r.minX + 5, r.midY - 1.5), P(r.maxX - 5, r.midY - 1.5)], pal.light.cg, width: 1.5)
+            default: // rail cradle wrapping the weapon's rear half
+                let r = CGRect(x: fp.minX - 4, y: fp.minY - 3, width: fp.width * 0.55, height: fp.height + 6)
+                c.fillRounded(r, radius: 3, pal.dark.cg, stroke: ol, width: lw)
+                let ly = up ? r.maxY - 3 : r.minY + 3
+                c.strokeLine([P(r.minX + 3, ly), P(r.maxX - 3, ly)], pal.accent.cg, width: 2)
             }
         }
 
+        // ---- pixel-art pass
+        let finalCanvas = pixelate(canvas, k: look.render.scale, outline: pal.outline)
+
         // ---- crop to content
-        let alpha = canvas.alphaMask().thresholded(1)
+        let alpha = finalCanvas.alphaMask().thresholded(1)
         guard let ab = alpha.bbox else { return nil }
         let pad = 4
         let x0 = max(0, ab.minX - pad), y0 = max(0, ab.minY - pad)
         let x1 = min(W, ab.maxX + pad + 1), y1 = min(H, ab.maxY + pad + 1)
-        let img = canvas.cropped(x0, y0, x1 - x0, y1 - y0)
+        let img = finalCanvas.cropped(x0, y0, x1 - x0, y1 - y0)
         return HullArt(image: img, x: x0 + ox, y: y0 + oy)
+    }
+
+    // MARK: flair helpers
+
+    static func drawEmblem(_ e: Emblem, at p: CGPoint, size s: CGFloat, in c: CGContext, pal: StylePalette) {
+        let fill = pal.accent.cg, ol = pal.outline.cg
+        let r = CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)
+        switch e {
+        case .none: return
+        case .star:
+            let pts = (0..<10).map { i -> CGPoint in
+                let a = Double(i) * .pi / 5 - .pi / 2, rr = i % 2 == 0 ? s / 2 : s / 4.5
+                return CGPoint(x: p.x + rr * cos(a), y: p.y + rr * sin(a))
+            }
+            c.fillPolygon(pts, fill, stroke: ol, width: 1)
+        case .ring:
+            c.fillEllipse(r, ol); c.fillEllipse(r.insetBy(dx: 1.5, dy: 1.5), fill); c.fillEllipse(r.insetBy(dx: s * 0.28, dy: s * 0.28), ol)
+        case .chevron:
+            c.fillPolygon([CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.midX, y: r.midY - 2), CGPoint(x: r.maxX, y: r.minY),
+                           CGPoint(x: r.maxX, y: r.minY + 6), CGPoint(x: r.midX, y: r.maxY), CGPoint(x: r.minX, y: r.minY + 6)], fill, stroke: ol, width: 1)
+        case .skull:
+            c.fillEllipse(CGRect(x: r.minX + 1, y: r.minY, width: s - 2, height: s * 0.75), fill, stroke: ol, width: 1)
+            c.fillRounded(CGRect(x: r.minX + s * 0.25, y: r.minY + s * 0.6, width: s * 0.5, height: s * 0.35), radius: 2, fill, stroke: ol, width: 1)
+            c.fillEllipse(CGRect(x: r.minX + s * 0.22, y: r.minY + s * 0.28, width: s * 0.2, height: s * 0.2), ol)
+            c.fillEllipse(CGRect(x: r.minX + s * 0.58, y: r.minY + s * 0.28, width: s * 0.2, height: s * 0.2), ol)
+        case .gear:
+            for i in 0..<8 {
+                let a = Double(i) * .pi / 4
+                c.fillRounded(CGRect(x: p.x + cos(a) * s * 0.42 - 2.5, y: p.y + sin(a) * s * 0.42 - 2.5, width: 5, height: 5), radius: 1, fill, stroke: ol, width: 1)
+            }
+            c.fillEllipse(r.insetBy(dx: s * 0.14, dy: s * 0.14), fill, stroke: ol, width: 1)
+            c.fillEllipse(r.insetBy(dx: s * 0.36, dy: s * 0.36), ol)
+        case .wings:
+            for side in [-1.0, 1.0] {
+                c.fillPolygon([CGPoint(x: p.x, y: p.y), CGPoint(x: p.x + side * s * 0.6, y: p.y - s * 0.35),
+                               CGPoint(x: p.x + side * s * 0.5, y: p.y), CGPoint(x: p.x + side * s * 0.6, y: p.y + s * 0.1)], fill, stroke: ol, width: 1)
+            }
+            c.fillEllipse(CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6), ol)
+        case .bolt:
+            c.fillPolygon([CGPoint(x: p.x + 2, y: r.minY), CGPoint(x: p.x - 5, y: p.y + 1), CGPoint(x: p.x, y: p.y + 1),
+                           CGPoint(x: p.x - 2, y: r.maxY), CGPoint(x: p.x + 6, y: p.y - 2), CGPoint(x: p.x + 1, y: p.y - 2)], fill, stroke: ol, width: 1)
+        }
+    }
+
+    static func drawText(_ text: String, at p: CGPoint, in c: CGContext, color: RGB, shadow: RGB, vertical: Bool) {
+        let font = CTFontCreateWithName("Menlo-Bold" as CFString, 9, nil)
+        func line(_ col: RGB) -> CTLine {
+            let attrs: [NSAttributedString.Key: Any] = [NSAttributedString.Key(kCTFontAttributeName as String): font,
+                                                         NSAttributedString.Key(kCTForegroundColorAttributeName as String): col.cg]
+            return CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attrs))
+        }
+        let l = line(color)
+        let w = CTLineGetTypographicBounds(l, nil, nil, nil)
+        c.saveGState()
+        c.translateBy(x: p.x, y: p.y)
+        if vertical { c.rotate(by: -.pi / 2) }
+        c.scaleBy(x: 1, y: -1)   // canvas is flipped; text must draw upright
+        c.textPosition = CGPoint(x: -w / 2 + 1, y: -4)
+        CTLineDraw(line(shadow), c)
+        c.textPosition = CGPoint(x: -w / 2, y: -3)
+        CTLineDraw(l, c)
+        c.restoreGState()
+    }
+
+    /// Down-sample by k, posterise with a 4×4 Bayer dither, hard-threshold alpha, re-outline, up-sample nearest.
+    static func pixelate(_ src: Canvas, k: Int, outline: RGB) -> Canvas {
+        let W = src.w, H = src.h, w = W / k, h = H / k
+        let sp = src.pixels
+        var small = [UInt8](repeating: 0, count: w * h * 4)
+        let bayer: [Double] = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map { $0 / 16 - 0.5 }
+        let levels = k == 1 ? 24.0 : 9.0
+        let ditherAmount = k == 1 ? 0.0 : 0.9
+        for y in 0..<h { for x in 0..<w {
+            var r = 0.0, g = 0.0, b = 0.0, a = 0.0
+            for yy in 0..<k { for xx in 0..<k {
+                let i = ((y * k + yy) * W + (x * k + xx)) * 4
+                r += Double(sp[i]); g += Double(sp[i + 1]); b += Double(sp[i + 2]); a += Double(sp[i + 3])
+            } }
+            let n = Double(k * k)
+            guard a / n >= 128 else { continue }
+            let t = bayer[(y % 4) * 4 + (x % 4)]
+            func q(_ v: Double) -> UInt8 {
+                let un = min(255, v / a * 255)          // un-premultiply (sum/sum)
+                let s = (un / 255 * (levels - 1) + t * ditherAmount).rounded()
+                return UInt8(max(0, min(255, s / (levels - 1) * 255)))
+            }
+            let o = (y * w + x) * 4
+            small[o] = q(r); small[o + 1] = q(g); small[o + 2] = q(b); small[o + 3] = 255
+        } }
+        var outlined = small
+        for y in 0..<h { for x in 0..<w where small[(y * w + x) * 4 + 3] == 255 {
+            let edge = [(-1, 0), (1, 0), (0, -1), (0, 1)].contains { dx, dy in
+                let nx = x + dx, ny = y + dy
+                return nx < 0 || ny < 0 || nx >= w || ny >= h || small[(ny * w + nx) * 4 + 3] == 0
+            }
+            if edge { let o = (y * w + x) * 4; outlined[o] = outline.r; outlined[o + 1] = outline.g; outlined[o + 2] = outline.b }
+        } }
+        let out = Canvas(w: W, h: H)
+        let dp = out.pixels
+        for y in 0..<(h * k) { for x in 0..<(w * k) {
+            let s = ((y / k) * w + (x / k)) * 4, d = (y * W + x) * 4
+            dp[d] = outlined[s]; dp[d + 1] = outlined[s + 1]; dp[d + 2] = outlined[s + 2]; dp[d + 3] = outlined[s + 3]
+        } }
+        return out
     }
 }

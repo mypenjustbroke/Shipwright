@@ -143,6 +143,19 @@ public final class Canvas {
         pixels[p + 2] = UInt8(Double(c.b) * af); pixels[p + 3] = a
     }
 
+    /// Mix a colour into an existing pixel, keeping its opacity.
+    public func blend(_ x: Int, _ y: Int, _ c: RGB, _ amount: Double) {
+        guard x >= 0, y >= 0, x < w, y < h else { return }
+        let p = (y * w + x) * 4
+        let a = Double(pixels[p + 3]) / 255
+        guard a > 0 else { return }
+        func mix(_ cur: UInt8, _ v: UInt8) -> UInt8 {
+            let un = Double(cur) / a
+            return UInt8(max(0, min(255, (un * (1 - amount) + Double(v) * amount) * a)))
+        }
+        pixels[p] = mix(pixels[p], c.r); pixels[p + 1] = mix(pixels[p + 1], c.g); pixels[p + 2] = mix(pixels[p + 2], c.b)
+    }
+
     /// Draw an image with its top-left at (x, y) in canvas (top-left origin) coordinates.
     public func draw(_ image: CGImage, x: Int, y: Int, w: Int? = nil, h: Int? = nil) {
         let dw = CGFloat(w ?? image.width), dh = CGFloat(h ?? image.height)

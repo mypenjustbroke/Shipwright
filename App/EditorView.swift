@@ -39,7 +39,7 @@ enum Selection: Equatable {
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
-    case ship = "Ship", rooms = "Systems", loadout = "Loadout", hull = "Hull", check = "Check"
+    case ship = "Ship", rooms = "Systems", loadout = "Loadout", hull = "Hull", customize = "Customization", check = "Check"
     var id: String { rawValue }
 }
 
@@ -54,7 +54,9 @@ struct Preview {
 struct PreviewKey: Hashable {
     var rooms: [Room]
     var mounts: [WeaponMount]
+    var weapons: [String]
     var art: ArtMode
+    var catalogLoaded: Bool
 }
 
 struct EditorView: View {
@@ -129,12 +131,13 @@ struct EditorView: View {
         }
         .focusedSceneValue(\.exportActions, ExportActions(exportFile: exportFile, exportToMods: exportToMods))
         .onDeleteCommand(perform: deleteSelection)
-        .task(id: PreviewKey(rooms: ship.rooms, mounts: ship.mounts, art: ship.art)) {
+        .task(id: PreviewKey(rooms: ship.rooms, mounts: ship.mounts, weapons: ship.weapons, art: ship.art, catalogLoaded: app.catalog != nil)) {
             let snapshot = ship
+            let catalog = app.catalog
             try? await Task.sleep(nanoseconds: draft == nil ? 30_000_000 : 90_000_000)
             if Task.isCancelled { return }
             let p = await Task.detached(priority: .userInitiated) { () -> Preview? in
-                guard let r = ArtRenderer.preview(snapshot) else { return nil }
+                guard let r = ArtRenderer.preview(snapshot, catalog: catalog) else { return nil }
                 return Preview(hull: r.hull, x: r.x, y: r.y, floor: r.floor, fx: r.fx, fy: r.fy)
             }.value
             if !Task.isCancelled { preview = p }

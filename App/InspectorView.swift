@@ -26,6 +26,7 @@ struct InspectorView: View {
                     case .rooms: SystemsPane(ship: $ship, selection: $selection)
                     case .loadout: LoadoutPane(ship: $ship)
                     case .hull: HullPane(ship: $ship, selection: $selection)
+                    case .customize: CustomizationPane(ship: $ship)
                     case .check: CheckPane(ship: ship, export: export, exportToMods: exportToMods)
                     }
                 }
@@ -72,7 +73,7 @@ struct ShipPane: View {
             Toggle("Auto-fit shield bubble", isOn: Binding(
                 get: { ship.ellipse == nil },
                 set: { on in
-                    if on { ship.ellipse = nil } else if let r = ArtRenderer.preview(ship) {
+                    if on { ship.ellipse = nil } else if let r = ArtRenderer.preview(ship, catalog: app.catalog) {
                         ship.ellipse = DerivedArt.autoEllipse(hullX: r.x, hullY: r.y, hullW: r.hull.width, hullH: r.hull.height, ship: ship)
                     } else { ship.ellipse = ShieldEllipse(a: 300, b: 180, x: 0, y: 0) }
                 }))
@@ -208,19 +209,47 @@ struct LoadoutPane: View {
         } header: { header("Augments") }
 
         Section {
+            let placement = CrewPlacement.resolve(ship)
             ForEach($ship.crew) { $c in
-                HStack {
-                    Picker("", selection: $c.species) {
-                        ForEach(speciesList, id: \.self) { Text($0.capitalized).tag($0) }
-                    }.labelsHidden()
-                    Stepper("× \(c.count)", value: $c.count, in: 1...8)
-                    Button { ship.crew.removeAll { $0.id == c.id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Circle().fill(speciesColor(c.species)).frame(width: 10, height: 10)
+                        Picker("", selection: $c.species) {
+                            ForEach(speciesList, id: \.self) { Text(speciesName($0)).tag($0) }
+                        }.labelsHidden()
+                        if c.station == nil {
+                            Stepper("× \(c.count)", value: $c.count, in: 1...8)
+                        }
+                        Button { ship.crew.removeAll { $0.id == c.id } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                    Picker("Starts at", selection: Binding<SystemKind?>(
+                        get: { c.station },
+                        set: { st in
+                            if let st { for i in ship.crew.indices where ship.crew[i].station == st { ship.crew[i].station = nil } }
+                            c.station = st
+                            if st != nil { c.count = 1 }
+                        })) {
+                        Text("Any free station").tag(SystemKind?.none)
+                        ForEach(CrewPlacement.stationPriority) { k in
+                            Text(k.displayName + (CrewPlacement.openStations(ship).contains(k) ? "" : " (not installed)")).tag(SystemKind?.some(k))
+                        }
+                    }
+                    .font(.caption)
                 }
             }
-            Button("Add Crew") { ship.crew.append(CrewEntry(species: "human", count: 1)) }
+            Button("Add Crew Member") { ship.crew.append(CrewEntry(species: "human", count: 1)) }
                 .disabled(ship.crewTotal >= 8)
-            Text("\(ship.crewTotal) of 8").font(.caption).foregroundStyle(.secondary)
+            Text("\(ship.crewTotal) of 8. FTL seats starting crew in order: \(CrewPlacement.openStations(ship).map(\.displayName).joined(separator: " → ")). Shipwright orders your crew so each lands where you picked; the canvas shows where everyone starts.")
+                .font(.caption).foregroundStyle(.secondary)
+            if !placement.unmet.isEmpty {
+                Text("Can't honour: \(Set(placement.unmet).map(\.displayName).sorted().joined(separator: ", ")) — see the Check tab.")
+                    .font(.caption).foregroundStyle(.orange)
+            }
         } header: { header("Crew") }
+    }
+
+    private func speciesName(_ s: String) -> String {
+        ["energy": "Zoltan", "anaerobic": "Lanius", "jelly": "Slug"][s] ?? s.capitalized
     }
 
     private var speciesList: [String] {
@@ -243,8 +272,15 @@ struct LoadoutPane: View {
         }
         if items.wrappedValue.count < limit {
             Menu("Add \(noun.capitalized)…") {
-                ForEach(all) { item in
-                    Button("\(item.title)\(item.power > 0 ? " (\(item.power))" : "")") { items.wrappedValue.append(item.name) }
+                ForEach(all.filter { !$0.enemyOnly }) { item in
+                    Button("\(item.title)\(item.power > 0 ? " — \(item.power) power" : "")") { items.wrappedValue.append(item.name) }
+                }
+                let enemy = all.filter(\.enemyOnly)
+                if !enemy.isEmpty {
+                    Divider()
+                    Menu("Enemy/flagship only (won't export)") {
+                        ForEach(enemy) { item in Button(item.title) { items.wrappedValue.append(item.name) } }
+                    }
                 }
             }
             .disabled(all.isEmpty)
@@ -262,7 +298,7 @@ struct HullPane: View {
     static let noseNames = ["Spike", "Armoured prow", "Split mandibles"]
     static let tailNames = ["Triple nozzles", "Twin nacelles", "Ring drive"]
     static let finNames = ["Swept fins", "Stubby wings", "Forward-swept"]
-    static let podNames = ["Turret pads", "Pylon pods"]
+    static let podNames = ["Turret pads", "Pylon pods", "Rail cradles"]
 
     var body: some View {
         Section {
@@ -288,20 +324,18 @@ struct HullPane: View {
     private func generatedEditor(_ p: HullParams) -> some View {
         let set: (HullParams) -> Void = { ship.art = .generated($0) }
         Section {
-            Picker("Style", selection: Binding(get: { p.style }, set: { var q = p; q.style = $0; set(q) })) {
-                ForEach(HullStyle.allCases) { Text($0.displayName).tag($0) }
-            }
             partPicker("Nose", Self.noseNames, p.nose) { var q = p; q.nose = $0; set(q) }
             partPicker("Engines", Self.tailNames, p.tail) { var q = p; q.tail = $0; set(q) }
             partPicker("Fins", Self.finNames, p.fins) { var q = p; q.fins = $0; set(q) }
             partPicker("Weapon pods", Self.podNames, p.pods) { var q = p; q.pods = $0; set(q) }
             Button {
                 var g = SystemRandomNumberGenerator()
-                set(HullParams.random(using: &g))
-            } label: { Label("Randomize", systemImage: "dice") }
-            Text("\(HullParams.combinations) possible looks. The body always wraps your rooms; floor, cloak, shield, wreckage and hangar thumbnail are generated to match.")
+                var q = HullParams.random(using: &g); q.look = p.look; q.style = p.style
+                set(q)
+            } label: { Label("Randomize Parts", systemImage: "dice") }
+            Text("Style, colours, pixel-art mode and flair live on the Customization tab. \(HullParams.combinations) base shapes × all the flair options.")
                 .font(.caption).foregroundStyle(.secondary)
-        } header: { header("Generated hull") }
+        } header: { header("Hull parts") }
     }
 
     private func partPicker(_ title: String, _ names: [String], _ value: Int, _ set: @escaping (Int) -> Void) -> some View {
@@ -332,25 +366,50 @@ struct HullPane: View {
         } header: { header("Imported hull") }
     }
 
+    @State private var mountLayout: MountLayout = .sides
+
     private var mountsEditor: some View {
         Section {
-            Button { ship.autoPlaceMounts() } label: { Label("Auto-place \(ship.weaponSlots) Mounts", systemImage: "wand.and.stars") }
+            HStack {
+                Picker("Layout", selection: $mountLayout) {
+                    ForEach(MountLayout.allCases) { Text($0.displayName).tag($0) }
+                }
+                Button("Place \(ship.weaponSlots)") { ship.autoPlaceMounts(mountLayout) }
+            }
+            Text("Weapons are drawn on the canvas exactly where FTL will draw them. Drag a mount with the Mounts tool to fine-tune.")
+                .font(.caption).foregroundStyle(.secondary)
             ForEach(Array(ship.mounts.enumerated()), id: \.element.id) { i, m in
                 DisclosureGroup(isExpanded: Binding(get: { selection == .mount(m.id) },
                                                     set: { selection = $0 ? .mount(m.id) : .none })) {
-                    Toggle("Horizontal (rotate)", isOn: $ship.mounts[i].rotate)
-                    Toggle("Mirrored", isOn: $ship.mounts[i].mirror)
-                    Picker("Slides out", selection: $ship.mounts[i].slide) {
-                        ForEach(MountSlide.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+                    Picker("Hangs from", selection: Binding(get: { m.side }, set: { ship.mounts[i].side = $0 })) {
+                        Text("Top of hull").tag(WeaponMount.Side.top)
+                        Text("Bottom of hull").tag(WeaponMount.Side.bottom)
+                        Text("Front (bow)").tag(WeaponMount.Side.front)
                     }
-                    Stepper("X: \(m.x)", value: $ship.mounts[i].x, in: -600...2000)
-                    Stepper("Y: \(m.y)", value: $ship.mounts[i].y, in: -600...1200)
-                    Button("Delete Mount", role: .destructive) { ship.mounts.remove(at: i); selection = .none }
+                    Toggle("Points forward (rotate)", isOn: $ship.mounts[i].rotate)
+                    Toggle("Mirrored", isOn: $ship.mounts[i].mirror)
+                    Picker("Slides out when powered", selection: $ship.mounts[i].slide) {
+                        ForEach(MountSlide.allCases, id: \.self) { Text($0 == .no ? "Doesn't slide" : $0.rawValue.capitalized).tag($0) }
+                    }
+                    HStack {
+                        Stepper("X \(m.x)", value: $ship.mounts[i].x, in: -600...2000)
+                        Stepper("Y \(m.y)", value: $ship.mounts[i].y, in: -600...1200)
+                    }
+                    HStack {
+                        Button("Move Up") { ship.mounts.swapAt(i, max(0, i - 1)) }.disabled(i == 0)
+                        Button("Delete Mount", role: .destructive) { ship.mounts.remove(at: i); selection = .none }
+                    }
                 } label: {
-                    Text("Mount \(i + 1)\(i < ship.weapons.count ? " — " + (app.catalog?.weapon(ship.weapons[i])?.title ?? ship.weapons[i]) : "")")
+                    Text("Mount \(i + 1)\(i < ship.weapons.count ? " — " + (app.catalog?.weapon(ship.weapons[i])?.title ?? ship.weapons[i]) : " — empty")")
                 }
             }
-        } header: { header("Weapon mounts") }
+            Button("Add Mount") {
+                var m = ship.mounts.last ?? WeaponMount(x: 100, y: -12, mirror: true, slide: .up)
+                m.id = UUID(); m.x += 40
+                ship.mounts.append(m)
+                selection = .mount(m.id)
+            }
+        } header: { header("Weapon mounts (mount N carries weapon N)") }
     }
 
     private func importArt() {

@@ -152,11 +152,19 @@ public struct ArtBundle {
 }
 
 public enum ArtRenderer {
+    /// Where each mount's weapon will be drawn (grid space), using real art when the catalog has it.
+    public static func footprints(_ ship: Ship, catalog: GameCatalog?) -> [CGRect] {
+        ship.mounts.enumerated().map { i, m in
+            if i < ship.weapons.count, let art = catalog?.weaponArt(forWeapon: ship.weapons[i]) { return art.placement(for: m).rect }
+            return HullGenerator.defaultFootprint(m)
+        }
+    }
+
     /// Just the hull + floor (fast path for live editor previews).
-    public static func preview(_ ship: Ship) -> (hull: CGImage, x: Int, y: Int, floor: CGImage?, fx: Int, fy: Int)? {
+    public static func preview(_ ship: Ship, catalog: GameCatalog? = nil) -> (hull: CGImage, x: Int, y: Int, floor: CGImage?, fx: Int, fy: Int)? {
         switch ship.art {
         case .generated:
-            guard let h = HullGenerator.generate(ship) else { return nil }
+            guard let h = HullGenerator.generate(ship, footprints: footprints(ship, catalog: catalog)) else { return nil }
             let f = DerivedArt.floor(ship)
             return (h.image, h.x, h.y, f?.0, f?.1 ?? 0, f?.2 ?? 0)
         case .imported(let a):
@@ -169,7 +177,7 @@ public enum ArtRenderer {
         }
     }
 
-    public static func render(_ ship: Ship) -> ArtBundle? {
+    public static func render(_ ship: Ship, catalog: GameCatalog? = nil) -> ArtBundle? {
         let hull: CGImage, hx: Int, hy: Int
         var floorImg: CGImage?, fx = 0, fy = 0
         var cloakImg: CGImage?, cx = 0, cy = 0
@@ -178,7 +186,7 @@ public enum ArtRenderer {
         var mini: CGImage?
         switch ship.art {
         case .generated:
-            guard let h = HullGenerator.generate(ship) else { return nil }
+            guard let h = HullGenerator.generate(ship, footprints: footprints(ship, catalog: catalog)) else { return nil }
             hull = h.image; hx = h.x; hy = h.y
         case .imported(let a):
             guard let img = PNG.image(a.base) else { return nil }

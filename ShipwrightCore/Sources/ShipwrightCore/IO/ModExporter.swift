@@ -30,7 +30,7 @@ public enum ModExporter {
         let issues = Validator.check(input, catalog: catalog)
         guard !issues.contains(where: { $0.severity == .error }) else { throw ExportError.invalid(issues) }
         let ship = normalized(input)
-        guard let art = ArtRenderer.render(ship) else { throw ExportError.art }
+        guard let art = ArtRenderer.render(ship, catalog: catalog) else { throw ExportError.art }
         let name = assetName(for: ship.targetSlot)
 
         var files: [String: Data] = [:]
@@ -114,7 +114,8 @@ public enum ModExporter {
         s += "\t<unlock id=\"ship_\(a(ship.targetSlot))_unlock\" />\n"
         s += "\t<desc>\(e(ship.desc))</desc>\n\t<systemList>\n"
         let roomIndex = Dictionary(uniqueKeysWithValues: ship.rooms.enumerated().map { ($1.id, $0) })
-        for sys in ship.systems.sorted(by: { (roomIndex[$0.roomID] ?? 0, $0.kind.rawValue) < (roomIndex[$1.roomID] ?? 0, $1.kind.rawValue) }) {
+        // Same order every vanilla player ship uses (Piloting first).
+        for sys in ship.systems.sorted(by: { $0.kind.vanillaOrder < $1.kind.vanillaOrder }) {
             guard let r = roomIndex[sys.roomID] else { continue }
             var line = "\t\t<\(sys.kind.rawValue) power=\"\(sys.power)\" room=\"\(r)\" start=\"\(sys.start)\""
             if let img = sys.interiorImage { line += " img=\"\(a(img))\"" }
@@ -134,7 +135,7 @@ public enum ModExporter {
         for aug in ship.augments { s += "\t<aug name=\"\(a(aug))\"/>\n" }
         s += "\t<health amount=\"\(ship.health)\"/>\n\t<maxPower amount=\"\(ship.maxPower)\"/>\n"
         s += "\t<shieldImage>\(name)</shieldImage>\n\t<cloakImage>\(name)</cloakImage>\n\t<floorImage>\(name)</floorImage>\n"
-        for c in ship.crew where c.count > 0 { s += "\t<crewCount amount=\"\(c.count)\" class=\"\(a(c.species))\"/>\n" }
+        for line in CrewPlacement.crewCountLines(ship) { s += "\t<crewCount amount=\"\(line.amount)\" class=\"\(a(line.species))\"/>\n" }
         s += "</shipBlueprint>\n"
         return s
     }
