@@ -201,6 +201,10 @@ struct SystemsPane: View {
 
         Section {
             let plan = BuyableSystems.plan(ship, catalog: app.catalog)
+            Label("This ship can buy \(plan.mainSlotsLeft) more system\(plan.mainSlotsLeft == 1 ? "" : "s") and \(plan.subSlotsLeft) more subsystem\(plan.subSlotsLeft == 1 ? "" : "s"). FTL caps every ship at 8 systems and 4 subsystems (Piloting, Sensors, Doors, Backup Battery); Medbay and Clone Bay count as one.",
+                  systemImage: "info.circle")
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
             if plan.placed.isEmpty && plan.unplaced.isEmpty {
                 Text("Every system is already placed.").foregroundStyle(.secondary)
             }
@@ -215,13 +219,20 @@ struct SystemsPane: View {
                     }
                 }.buttonStyle(.plain)
             }
-            if !plan.unplaced.isEmpty {
-                Label("No room for \(plan.unplaced.map(\.displayName).joined(separator: ", ")) — add \(plan.unplaced.count) empty room\(plan.unplaced.count == 1 ? "" : "s") so these can be bought.",
+            let blocking = plan.blockingMain + plan.blockingSub
+            if !blocking.isEmpty {
+                Label("No room for \(blocking.map(\.displayName).joined(separator: ", ")) — add \(blocking.count) empty room\(blocking.count == 1 ? "" : "s") so \(blocking.count == 1 ? "it" : "they") can be bought.",
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
             }
-            Text("FTL shops sell any system you don't start with, but a bought system can only install into a room the ship reserves for it. Shipwright reserves these automatically on export (only Medbay and Clone Bay share). Assign one yourself (untick “Installed at start”) to choose its room.")
+            if !plan.optionalMain.isEmpty {
+                Text("Not reserved: \(plan.optionalMain.map(\.displayName).joined(separator: ", ")). That's fine — the rooms above already cover every system this ship can still buy. To make one of these buyable instead, assign it to a room yourself (untick “Installed at start”).")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("FTL shops sell systems you don't start with, but a bought system can only install into a room the ship reserves for it. Shipwright reserves these automatically on export (only Medbay and Clone Bay share a room).")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         } header: { header("Buyable later") }
     }
 

@@ -40,11 +40,13 @@ public enum Validator {
             }
         }
 
-        // Systems the player could buy in a shop but that would have no room to install into
+        // Buyable systems: only warn when a missing room can actually stop a purchase (FTL caps
+        // ships at 8 main systems + 4 subsystems, so extra rooms beyond the cap aren't needed)
         let buy = BuyableSystems.plan(ship, catalog: catalog)
-        if !buy.unplaced.isEmpty {
-            let names = buy.unplaced.map(\.displayName).joined(separator: ", ")
-            warn("No room left for \(names). FTL shops still sell \(buy.unplaced.count == 1 ? "it" : "them"), but a bought system needs its own empty room to install into — otherwise the scrap is wasted. Add \(buy.unplaced.count) more empty room\(buy.unplaced.count == 1 ? "" : "s") (any size).")
+        let blocking = buy.blockingMain + buy.blockingSub
+        if !blocking.isEmpty {
+            let names = blocking.map(\.displayName).joined(separator: ", ")
+            warn("No room for \(names). The ship can still buy \(buy.mainSlotsLeft) more system\(buy.mainSlotsLeft == 1 ? "" : "s") and \(buy.subSlotsLeft) more subsystem\(buy.subSlotsLeft == 1 ? "" : "s") (FTL's cap is 8 + 4), but a bought one needs an empty room to install into — otherwise the scrap is wasted. Add an empty room (any size).")
         }
 
         // Shaped rooms that could be split with fewer/shorter inside walls
@@ -139,8 +141,9 @@ public enum Validator {
             let usesMissiles = ship.weapons.contains { w in c.weapon(w)?.detail.contains("missiles") == true }
             if usesMissiles && ship.missiles == 0 { warn("A starting weapon uses missiles but the ship has none.") }
         }
-        let used = ship.systems.filter(\.start).reduce(0) { $0 + $1.power }
-        if used > ship.maxPower + 4 { warn("Systems want \(used) power but the reactor has \(ship.maxPower).") }
+        // Piloting, Sensors, Doors and Backup Battery don't draw reactor power
+        let used = ship.systems.filter { $0.start && !BuyableSystems.subsystems.contains($0.kind) }.reduce(0) { $0 + $1.power }
+        if used > ship.maxPower + 4 { warn("Starting systems want \(used) reactor power but the reactor has \(ship.maxPower) (Piloting, Sensors, Doors and Backup Battery don't count).") }
         if ship.name.trimmingCharacters(in: .whitespaces).isEmpty { err("The ship needs a name.") }
         return out.sorted { ($0.severity.rawValue, $0.message) < ($1.severity.rawValue, $1.message) }
     }

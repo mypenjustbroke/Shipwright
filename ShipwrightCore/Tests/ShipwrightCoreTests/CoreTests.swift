@@ -377,10 +377,29 @@ final class BuyableSystemsTests: XCTestCase {
     }
 
     func testWarnsWhenTooFewRooms() {
-        let s = sampleShip()                         // no empty rooms
+        let s = sampleShip()                         // no empty rooms, 4 main systems → 4 buyable slots
         let plan = BuyableSystems.plan(s, catalog: nil)
         XCTAssertFalse(plan.unplaced.isEmpty)
-        XCTAssertTrue(Validator.check(s).contains { $0.message.contains("No room left for") })
+        XCTAssertEqual(plan.mainSlotsLeft, 4)
+        XCTAssertTrue(Validator.check(s).contains { $0.message.contains("No room for") })
+    }
+
+    /// The user's Asym: 6 main systems + 3 subsystems, 3 empty rooms → only 2 more main systems can
+    /// ever be bought, and 3 rooms are reserved, so Mind Control's missing room isn't a problem.
+    func testCapMeansExtraRoomsArentNeeded() {
+        var s = Ship()
+        let kinds: [SystemKind] = [.shields, .engines, .oxygen, .weapons, .medbay, .cloaking, .pilot, .sensors, .doors]
+        for (i, k) in kinds.enumerated() { let r = Room(x: i * 2, y: 0, w: 2, h: 2); s.rooms.append(r); s.systems.append(SystemAssignment(kind: k, roomID: r.id, power: 1)) }
+        for i in 0..<3 { s.rooms.append(Room(x: i * 2, y: 2, w: 2, h: 2)) }
+        let plan = BuyableSystems.plan(s, catalog: nil)
+        XCTAssertEqual(plan.mainSlotsLeft, 2)
+        XCTAssertEqual(plan.subSlotsLeft, 1)
+        // battery (the free subsystem slot) gets a room first, then 2 rooms cover the 2 main slots
+        XCTAssertTrue(plan.placed.contains { $0.kind == .battery })
+        XCTAssertTrue(plan.blockingMain.isEmpty)
+        XCTAssertTrue(plan.blockingSub.isEmpty)
+        XCTAssertTrue(plan.optionalMain.contains(.mind))
+        XCTAssertFalse(Validator.check(s).contains { $0.message.contains("No room for") })
     }
 
     func testRespectsSystemsTheUserPlaced() {
