@@ -84,7 +84,8 @@ public final class GameCatalog: @unchecked Sendable {
                 let d = e.child("desc"), m = e.child("mountPoint")
                 weaponAnims[n] = WeaponAnimDef(sheet: sheet, frameX: d?.intAttr("x") ?? 0, frameY: d?.intAttr("y") ?? 0,
                                                mountX: m?.intAttr("x") ?? 0, mountY: m?.intAttr("y") ?? 0,
-                                               chargedFrame: e.childInt("chargedFrame") ?? 0)
+                                               chargedFrame: e.childInt("chargedFrame") ?? 0,
+                                               fireFrame: e.childInt("fireFrame") ?? 0, length: d?.intAttr("length") ?? 1)
             }
         }
     }

@@ -29,27 +29,57 @@ public enum WeaponPreview {
     public static func render(ship: Ship, catalog: GameCatalog, index: Int, extended: Bool,
                               hull: (image: CGImage, x: Int, y: Int, floor: CGImage?, fx: Int, fy: Int),
                               slideDistance: Int = defaultSlideDistance, zoom: Int = 2) -> CGImage? {
+        render(ship: ship, catalog: catalog, index: index, slide: extended ? 1 : 0, frame: nil, charged: extended,
+               hull: hull, slideDistance: slideDistance, zoom: zoom)
+    }
+
+    /// General form: `slide` 0 = retracted … 1 = fully out; `frame` picks an animation frame.
+    public static func render(ship: Ship, catalog: GameCatalog, index: Int, slide: Double, frame: Int?, charged: Bool,
+                              hull: (image: CGImage, x: Int, y: Int, floor: CGImage?, fx: Int, fy: Int),
+                              slideDistance: Int = defaultSlideDistance, zoom: Int = 2) -> CGImage? {
         guard ship.mounts.indices.contains(index), index < ship.weapons.count,
               let art = catalog.weaponArt(forWeapon: ship.weapons[index]) else { return nil }
         let mount = ship.mounts[index]
         let retracted = weaponRect(art, mount: mount, extended: false, slideDistance: slideDistance)
         let out = weaponRect(art, mount: mount, extended: true, slideDistance: slideDistance)
-        // frame both states so the two views line up when compared
-        let frame = retracted.union(out).insetBy(dx: -28, dy: -22).integral
-        let W = Int(frame.width), H = Int(frame.height)
+        // frame both states so every image lines up
+        let box = retracted.union(out).insetBy(dx: -28, dy: -22).integral
+        let W = Int(box.width), H = Int(box.height)
         let cv = Canvas(w: W, h: H)
         cv.ctx.setFillColor(CGColor(srgbRed: 0.07, green: 0.08, blue: 0.12, alpha: 1))
         cv.ctx.fill(CGRect(x: 0, y: 0, width: W, height: H))
         cv.ctx.interpolationQuality = .none
-        let ox = Int(frame.minX), oy = Int(frame.minY)
+        let ox = Int(box.minX), oy = Int(box.minY)
         cv.draw(hull.image, x: hull.x - ox, y: hull.y - oy)
         if let f = hull.floor { cv.draw(f, x: hull.fx - ox, y: hull.fy - oy) }
-        let r = extended ? out : retracted
-        cv.draw(art.transformed(for: mount, charged: extended), x: Int(r.minX) - ox, y: Int(r.minY) - oy)
-        // up-scale with nearest neighbour
+        let t = max(0, min(1, slide))
+        let x = Double(retracted.minX) + (Double(out.minX) - Double(retracted.minX)) * t
+        let y = Double(retracted.minY) + (Double(out.minY) - Double(retracted.minY)) * t
+        cv.draw(art.transformed(for: mount, charged: charged, frame: frame), x: Int(x.rounded()) - ox, y: Int(y.rounded()) - oy)
         let big = Canvas(w: W * zoom, h: H * zoom)
         big.ctx.interpolationQuality = .none
         big.draw(cv.image(), x: 0, y: 0, w: W * zoom, h: H * zoom)
         return big.image()
+    }
+
+    /// One loop at ~12 fps: rest → slide out → charge up → fire → slide back.
+    public static func animationFrames(ship: Ship, catalog: GameCatalog, index: Int,
+                                       hull: (image: CGImage, x: Int, y: Int, floor: CGImage?, fx: Int, fy: Int),
+                                       slideDistance: Int = defaultSlideDistance, zoom: Int = 2) -> [CGImage] {
+        guard index < ship.weapons.count, let art = catalog.weaponArt(forWeapon: ship.weapons[index]) else { return [] }
+        let n = max(1, art.frames.count)
+        let charged = min(max(0, art.chargedFrame), n - 1)
+        var steps: [(slide: Double, frame: Int)] = []
+        steps += Array(repeating: (0, 0), count: 6)                                  // resting, unpowered
+        steps += (1...6).map { (Double($0) / 6, 0) }                                 // powering up: slide out
+        steps += (0...charged).map { (1, $0) }                                       // charging
+        steps += Array(repeating: (1, charged), count: 6)                            // charged, ready
+        if charged + 1 < n { steps += ((charged + 1)..<n).map { (1, $0) } }          // firing
+        steps += Array(repeating: (1, 0), count: 4)                                  // cooling down
+        steps += (0..<6).reversed().map { (Double($0) / 6, 0) }                      // depowered: slide back
+        return steps.compactMap {
+            render(ship: ship, catalog: catalog, index: index, slide: $0.slide, frame: $0.frame, charged: false,
+                   hull: hull, slideDistance: slideDistance, zoom: zoom)
+        }
     }
 }
