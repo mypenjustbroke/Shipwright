@@ -172,42 +172,30 @@ public enum HullGenerator {
             }
         }
 
-        // ---- tail / engines (behind body)
-        let tx = backX + 16
+        // ---- engines (behind body): single / one per prong / custom placements
         var engineBlock = CGRect.zero
-        switch params.tail {
-        case 0:
-            let r = CGRect(x: tx - 58, y: backCY - backHH * 0.95, width: 74, height: backHH * 1.9)
-            engineBlock = r
-            c.fillRounded(r, radius: 8, pal.dark.cg, stroke: ol, width: lw)
-            for k in 0..<3 {
-                let ny = backCY + (Double(k) - 1) * backHH * 0.6
-                let rr = min(14, backHH * 0.26)
-                c.fillEllipse(CGRect(x: tx - 74, y: ny - rr * 1.6, width: 18, height: rr * 3.2), pal.glow.cg(alpha: 0.35))
-                c.fillEllipse(CGRect(x: tx - 66, y: ny - rr, width: 22, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
-                c.fillEllipse(CGRect(x: tx - 63, y: ny - rr * 0.6, width: 10, height: rr * 1.2), pal.glow.cg)
-            }
-        case 1:
-            for side in [-1.0, 1.0] {
-                let ny = backCY + side * backHH * 0.85
-                let r = CGRect(x: tx - 80, y: ny - 16, width: 150, height: 32)
-                if side < 0 { engineBlock = r }
-                c.fillRounded(r, radius: 14, pal.mid.cg, stroke: ol, width: lw)
-                c.strokeLine([P(tx - 40, ny - 9), P(tx + 50, ny - 9)], pal.light.cg, width: 2)
-                c.fillEllipse(CGRect(x: tx - 92, y: ny - 12, width: 16, height: 24), pal.glow.cg(alpha: 0.4))
-                c.fillEllipse(CGRect(x: tx - 86, y: ny - 9, width: 10, height: 18), pal.glow.cg, stroke: ol, width: lw)
-                if look.greebles == .heavy {
-                    for k in 0..<3 { c.fillRounded(CGRect(x: tx - 30 + Double(k) * 22, y: ny + 3, width: 14, height: 5), radius: 1, pal.dark.cg) }
+        let escale = max(0.5, min(1.8, params.engineScale))
+        var anchors: [(x: Double, cy: Double, hh: Double)] = []
+        switch params.engineLayout {
+        case .single:
+            anchors = [(backX, backCY, backHH * escale)]
+        case .perProng:
+            anchors = rearProngs(body, W: W, H: H).map { ($0.x, $0.cy, min($0.hh, 70) * escale) }
+            if anchors.isEmpty { anchors = [(backX, backCY, backHH * escale)] }
+        case .custom:
+            let midY = Double(bb.minY + bb.maxY) / 2
+            for e in params.customEngines {
+                let ex = Double(e.x - ox), ey = Double(e.y - oy), hh = Double(max(8, e.size)) * escale
+                anchors.append((ex, ey, hh))
+                if params.symmetricEngines {
+                    let my = 2 * midY - ey
+                    if abs(my - ey) > 6 { anchors.append((ex, my, hh)) }
                 }
             }
-        default:
-            let ry = max(30, backHH * 1.05)
-            let r = CGRect(x: tx - 62, y: backCY - ry, width: 50, height: ry * 2)
-            engineBlock = r
-            c.fillEllipse(r.insetBy(dx: -6, dy: -6), pal.glow.cg(alpha: 0.25))
-            c.fillEllipse(r, pal.dark.cg, stroke: ol, width: lw)
-            c.fillEllipse(r.insetBy(dx: 10, dy: 12), pal.glow.cg, stroke: ol, width: lw)
-            c.fillRounded(CGRect(x: tx - 40, y: backCY - 10, width: 60, height: 20), radius: 4, pal.mid.cg, stroke: ol, width: lw)
+        }
+        for (k, a) in anchors.enumerated() {
+            let r = drawEngine(params.tail, backX: a.x, cy: a.cy, hh: a.hh, plume: params.plume, look: look, pal: pal, in: c)
+            if k == 0 { engineBlock = r }
         }
 
         // ---- nose
@@ -393,6 +381,125 @@ public enum HullGenerator {
         let x1 = min(W, ab.maxX + pad + 1), y1 = min(H, ab.maxY + pad + 1)
         let img = finalCanvas.cropped(x0, y0, x1 - x0, y1 - y0)
         return HullArt(image: img, x: x0 + ox, y: y0 + oy)
+    }
+
+
+    // MARK: engines
+
+    /// Rear-facing prongs: groups of rows whose rear edge reaches (near) the back of the ship.
+    static func rearProngs(_ body: Mask, W: Int, H: Int) -> [(x: Double, cy: Double, hh: Double)] {
+        var lx = [Int?](repeating: nil, count: H)
+        for y in 0..<H { for x in 0..<W where body.on(x, y) { lx[y] = x; break } }
+        guard let minX = lx.compactMap({ $0 }).min() else { return [] }
+        let tol = 22
+        var out: [(Double, Double, Double)] = []
+        var start: Int?
+        func close(_ end: Int) {
+            guard let s = start else { return }
+            let h = end - s
+            if h >= 18 {
+                let rx = (s..<end).compactMap { lx[$0] }.min() ?? minX
+                out.append((Double(rx), Double(s + end) / 2, Double(h) / 2))
+            }
+            start = nil
+        }
+        for y in 0..<H {
+            if let x = lx[y], x <= minX + tol { if start == nil { start = y } } else { close(y) }
+        }
+        close(H)
+        return out
+    }
+
+    /// Draws one engine joined to the hull at `backX`, centred on `cy`, `hh` = half-height. Returns its bounds.
+    @discardableResult
+    static func drawEngine(_ style: Int, backX: Double, cy: Double, hh: Double, plume: Amount,
+                           look: HullLook, pal: StylePalette, in c: CGContext) -> CGRect {
+        func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x, y: y) }
+        let ol = pal.outline.cg
+        let lw = CGFloat(max(1, min(3, look.outline)))
+        let tx = backX + 16
+        var nozzles: [(x: Double, y: Double, r: Double)] = []   // rear nozzle mouths, for plumes
+        var bounds = CGRect.zero
+        switch style {
+        case 0: // triple nozzles
+            let r = CGRect(x: tx - 58, y: cy - hh * 0.95, width: 74, height: hh * 1.9)
+            bounds = r
+            c.fillRounded(r, radius: 8, pal.dark.cg, stroke: ol, width: lw)
+            for k in 0..<3 {
+                let ny = cy + (Double(k) - 1) * hh * 0.6, rr = min(14, hh * 0.26)
+                c.fillEllipse(CGRect(x: tx - 66, y: ny - rr, width: 22, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
+                c.fillEllipse(CGRect(x: tx - 63, y: ny - rr * 0.6, width: 10, height: rr * 1.2), pal.glow.cg)
+                nozzles.append((tx - 66, ny, rr))
+            }
+        case 1: // twin nacelles
+            for side in [-1.0, 1.0] {
+                let ny = cy + side * hh * 0.85
+                let r = CGRect(x: tx - 80, y: ny - 16, width: 150, height: 32)
+                bounds = bounds == .zero ? r : bounds.union(r)
+                c.fillRounded(r, radius: 14, pal.mid.cg, stroke: ol, width: lw)
+                c.strokeLine([P(tx - 40, ny - 9), P(tx + 50, ny - 9)], pal.light.cg, width: 2)
+                c.fillEllipse(CGRect(x: tx - 86, y: ny - 9, width: 10, height: 18), pal.glow.cg, stroke: ol, width: lw)
+                if look.greebles == .heavy {
+                    for k in 0..<3 { c.fillRounded(CGRect(x: tx - 30 + Double(k) * 22, y: ny + 3, width: 14, height: 5), radius: 1, pal.dark.cg) }
+                }
+                nozzles.append((tx - 86, ny, 9))
+            }
+        case 2: // ring drive
+            let ry = max(24, hh * 1.05)
+            let r = CGRect(x: tx - 62, y: cy - ry, width: 50, height: ry * 2)
+            bounds = r
+            c.fillEllipse(r, pal.dark.cg, stroke: ol, width: lw)
+            c.fillEllipse(r.insetBy(dx: 10, dy: 12), pal.glow.cg, stroke: ol, width: lw)
+            c.fillRounded(CGRect(x: tx - 40, y: cy - 10, width: 60, height: 20), radius: 4, pal.mid.cg, stroke: ol, width: lw)
+            nozzles.append((tx - 62, cy, ry * 0.6))
+        case 3: // single bell thruster
+            let h = hh * 0.85
+            let housing = CGRect(x: tx - 24, y: cy - h * 0.7, width: 44, height: h * 1.4)
+            c.fillRounded(housing, radius: 4, pal.mid.cg, stroke: ol, width: lw)
+            c.strokeLine([P(housing.minX + 4, housing.minY + 4), P(housing.maxX - 4, housing.minY + 4)], pal.light.cg, width: 2)
+            let bell = [P(tx - 24, cy - h * 0.5), P(tx - 58, cy - h * 0.95), P(tx - 58, cy + h * 0.95), P(tx - 24, cy + h * 0.5)]
+            c.fillPolygon(bell, pal.dark.cg, stroke: ol, width: lw)
+            for k in 1...2 { let x = tx - 24 - Double(k) * 11; c.strokeLine([P(x, cy - h * (0.5 + 0.15 * Double(k))), P(x, cy + h * (0.5 + 0.15 * Double(k)))], pal.mid.cg, width: 1) }
+            c.fillEllipse(CGRect(x: tx - 62, y: cy - h * 0.85, width: 10, height: h * 1.7), pal.glow.cg, stroke: ol, width: lw)
+            bounds = housing.union(CGRect(x: tx - 62, y: cy - h * 0.95, width: 40, height: h * 1.9))
+            nozzles.append((tx - 62, cy, h * 0.8))
+        case 4: // ion drive: long cylinder with glowing rings
+            let h = max(10, hh * 0.6)
+            let r = CGRect(x: tx - 96, y: cy - h, width: 120, height: h * 2)
+            bounds = r
+            c.fillRounded(r, radius: h * 0.6, pal.mid.cg, stroke: ol, width: lw)
+            c.strokeLine([P(r.minX + 8, cy - h * 0.55), P(r.maxX - 8, cy - h * 0.55)], pal.light.cg, width: 2)
+            for k in 0..<3 {
+                let x = r.minX + 22 + Double(k) * 26
+                c.fillRounded(CGRect(x: x, y: cy - h - 2, width: 6, height: h * 2 + 4), radius: 2, pal.dark.cg, stroke: ol, width: 1)
+                c.fillRounded(CGRect(x: x + 2, y: cy - h + 2, width: 2, height: h * 2 - 4), radius: 1, pal.glow.cg)
+            }
+            c.fillEllipse(CGRect(x: r.minX - 4, y: cy - h * 0.8, width: 10, height: h * 1.6), pal.glow.cg, stroke: ol, width: lw)
+            nozzles.append((r.minX - 4, cy, h * 0.75))
+        default: // quad cluster
+            let r = CGRect(x: tx - 50, y: cy - hh * 0.9, width: 66, height: hh * 1.8)
+            bounds = r
+            c.fillRounded(r, radius: 6, pal.dark.cg, stroke: ol, width: lw)
+            let rr = min(11, hh * 0.32)
+            for row in [-1.0, 1.0] { for col in [0.0, 1.0] {
+                let nx = tx - 58 + col * 10, ny = cy + row * hh * 0.45
+                c.fillEllipse(CGRect(x: nx, y: ny - rr, width: 18, height: rr * 2), pal.dark.mix(RGB(0, 0, 0), 0.3).cg, stroke: ol, width: lw)
+                c.fillEllipse(CGRect(x: nx + 2, y: ny - rr * 0.55, width: 8, height: rr * 1.1), pal.glow.cg)
+                if col == 0 { nozzles.append((nx, ny, rr)) }
+            } }
+        }
+        // exhaust plumes (solid, stepped — reads as pixel art)
+        if plume != .none {
+            let len = plume == .heavy ? 34.0 : 18.0
+            for n in nozzles {
+                let outer = [P(n.x + 2, n.y - n.r * 0.8), P(n.x - len, n.y), P(n.x + 2, n.y + n.r * 0.8)]
+                c.fillPolygon(outer, pal.glow.mix(RGB(255, 255, 255), 0.1).cg)
+                let inner = [P(n.x + 2, n.y - n.r * 0.4), P(n.x - len * 0.55, n.y), P(n.x + 2, n.y + n.r * 0.4)]
+                c.fillPolygon(inner, pal.glow.mix(RGB(255, 255, 255), 0.6).cg)
+                bounds = bounds.union(CGRect(x: n.x - len, y: n.y - n.r, width: len, height: n.r * 2))
+            }
+        }
+        return bounds
     }
 
     // MARK: flair helpers

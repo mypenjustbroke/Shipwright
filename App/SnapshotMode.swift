@@ -78,6 +78,22 @@ enum SnapshotMode {
             }
         }
 
+        // Y-wing style: two long nacelle prongs, engines per prong
+        do {
+            var y = Ship(targetSlot: "PLAYER_SHIP_CIRCLE")
+            let specs: [(Int, Int, Int, Int, SystemKind?)] = [(0, 0, 6, 1, .engines), (0, 4, 6, 1, .oxygen), (5, 1, 2, 3, .shields), (7, 1, 2, 3, .weapons), (9, 2, 1, 1, .pilot)]
+            for (x, yy, w, h, k) in specs { let r = Room(x: x, y: yy, w: w, h: h); y.rooms.append(r); if let k { y.assign(k, toRoom: r.id, catalog: catalog) } }
+            y.doors = [Door(x: 5, y: 1, vertical: false), Door(x: 5, y: 4, vertical: false), Door(x: 7, y: 2, vertical: true), Door(x: 9, y: 2, vertical: true)]
+            y.weaponSlots = 2; y.autoPlaceMounts(.sides)
+            let variants: [(String, Int, Amount)] = [("ywing_ion", 4, .heavy), ("ywing_bell", 3, .light), ("ywing_quad", 5, .none)]
+            for (name, tail, plume) in variants {
+                var p = HullParams(style: .rebel, nose: 0, tail: tail, fins: 1, pods: 1)
+                p.engineLayout = .perProng; p.plume = plume; p.look.contour = .sloped
+                var d = ShipDocument(); d.needsSetup = false; d.ship = y; d.ship.art = .generated(p)
+                shots.append((name, AnyView(EditorHarness(doc: d, tab: .hull)), CGSize(width: 1400, height: 820)))
+            }
+        }
+
         for (name, view, size) in shots {
             let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
             if let only = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_ONLY"], !name.hasPrefix(only) { continue }

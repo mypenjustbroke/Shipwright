@@ -326,7 +326,7 @@ struct HullPane: View {
     @Binding var selection: Selection
 
     static let noseNames = ["Spike", "Armoured prow", "Split mandibles"]
-    static let tailNames = ["Triple nozzles", "Twin nacelles", "Ring drive"]
+    static let tailNames = ["Triple nozzles", "Twin nacelles", "Ring drive", "Bell thruster", "Ion drive", "Quad cluster"]
     static let finNames = ["Swept fins", "Stubby wings", "Forward-swept"]
     static let podNames = ["Turret pads", "Pylon pods", "Rail cradles"]
 
@@ -355,7 +355,6 @@ struct HullPane: View {
         let set: (HullParams) -> Void = { ship.art = .generated($0) }
         Section {
             partPicker("Nose", Self.noseNames, p.nose) { var q = p; q.nose = $0; set(q) }
-            partPicker("Engines", Self.tailNames, p.tail) { var q = p; q.tail = $0; set(q) }
             partPicker("Fins", Self.finNames, p.fins) { var q = p; q.fins = $0; set(q) }
             partPicker("Weapon pods", Self.podNames, p.pods) { var q = p; q.pods = $0; set(q) }
             Button {
@@ -366,6 +365,46 @@ struct HullPane: View {
             Text("Style, colours, pixel-art mode and flair live on the Customization tab. \(HullParams.combinations) base shapes × all the flair options.")
                 .font(.caption).foregroundStyle(.secondary)
         } header: { header("Hull parts") }
+
+        Section {
+            Picker("Placement", selection: Binding(get: { p.engineLayout }, set: { var q = p; q.engineLayout = $0; set(q) })) {
+                ForEach(EngineLayout.allCases, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            partPicker("Engine style", Self.tailNames, p.tail) { var q = p; q.tail = $0; set(q) }
+            Slider(value: Binding(get: { p.engineScale }, set: { var q = p; q.engineScale = $0; set(q) }), in: 0.5...1.8, step: 0.05) {
+                Text("Size \(Int(p.engineScale * 100))%")
+            }
+            Picker("Exhaust plume", selection: Binding(get: { p.plume }, set: { var q = p; q.plume = $0; set(q) })) {
+                Text("Off").tag(Amount.none); Text("Short").tag(Amount.light); Text("Long").tag(Amount.heavy)
+            }
+            .pickerStyle(.segmented)
+            switch p.engineLayout {
+            case .single:
+                Text("One engine block on the stern.").font(.caption).foregroundStyle(.secondary)
+            case .perProng:
+                Text("An engine on every part of the hull that reaches the back — e.g. one per nacelle on a Y-wing-style layout.")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .custom:
+                Toggle("Mirror top ↔ bottom", isOn: Binding(get: { p.symmetricEngines }, set: { var q = p; q.symmetricEngines = $0; set(q) }))
+                if p.customEngines.isEmpty {
+                    Text("Pick the Engines tool (flame) and click where each engine should join the hull.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                ForEach(Array(p.customEngines.enumerated()), id: \.element.id) { i, e in
+                    HStack {
+                        Text("Engine \(i + 1)").foregroundStyle(selection == .engine(e.id) ? Color.accentColor : .primary)
+                        Stepper("size \(e.size)", value: Binding(get: { e.size }, set: { var q = p; q.customEngines[i].size = $0; set(q) }), in: 8...70, step: 2)
+                        Button { var q = p; q.customEngines.remove(at: i); set(q) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { selection = .engine(e.id) }
+                }
+                if !p.customEngines.isEmpty {
+                    Button("Clear All Engines") { var q = p; q.customEngines = []; set(q) }
+                }
+            }
+        } header: { header("Engines") }
     }
 
     private func partPicker(_ title: String, _ names: [String], _ value: Int, _ set: @escaping (Int) -> Void) -> some View {

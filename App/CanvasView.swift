@@ -34,6 +34,7 @@ struct CanvasView: View {
         case movingMount(id: UUID, grab: CGPoint, base: Ship)
         case movingArt(startWorld: CGPoint, base: Ship)
         case painting(erase: Bool)
+        case movingEngine(id: UUID, grab: CGPoint, base: Ship)
         case ignored
     }
 
@@ -241,6 +242,23 @@ struct CanvasView: View {
             ctx.stroke(Path(ellipseIn: c), with: .color(.black), lineWidth: 1.5)
         }
 
+        // custom engine markers (and their mirrored twins)
+        if case .generated(let hp) = ship.art, hp.engineLayout == .custom {
+            let midY = ship.gridBounds.map { CGFloat($0.minY + $0.maxY) * T / 2 } ?? 0
+            for e in hp.customEngines {
+                let sel = selection == .engine(e.id)
+                var pts = [(CGPoint(x: e.x, y: e.y), true)]
+                if hp.symmetricEngines, abs(2 * midY - CGFloat(e.y) - CGFloat(e.y)) > 6 { pts.append((CGPoint(x: CGFloat(e.x), y: 2 * midY - CGFloat(e.y)), false)) }
+                for (p, real) in pts {
+                    let r = CGRect(x: p.x - 8, y: p.y - 8, width: 16, height: 16)
+                    ctx.fill(Path(ellipseIn: r), with: .color(real ? (sel ? .accentColor : .orange) : .orange.opacity(0.35)))
+                    ctx.stroke(Path(ellipseIn: r), with: .color(.black), lineWidth: 1.5)
+                    var fl = ctx.resolve(Image(systemName: "flame.fill")); fl.shading = .color(.black)
+                    ctx.draw(fl, in: r.insetBy(dx: 3.5, dy: 3.5))
+                }
+            }
+        }
+
         // mounts
         for (i, m) in ship.mounts.enumerated() {
             let c = CGPoint(x: m.x, y: m.y)
@@ -306,6 +324,11 @@ struct CanvasView: View {
 
     private func roomAt(_ w: CGPoint) -> Room? { ship.rooms.first { rect($0).contains(w) } }
 
+    private func engineAt(_ w: CGPoint) -> EnginePlacement? {
+        guard case .generated(let p) = ship.art else { return nil }
+        return p.customEngines.first { hypot(CGFloat($0.x) - w.x, CGFloat($0.y) - w.y) < 12 }
+    }
+
     private func mountAt(_ w: CGPoint) -> WeaponMount? {
         ship.mounts.first { hypot(CGFloat($0.x) - w.x, CGFloat($0.y) - w.y) < 14 }
     }
@@ -356,6 +379,11 @@ struct CanvasView: View {
             } else { drag = .ignored }
         case .art:
             drag = .movingArt(startWorld: w, base: base)
+        case .engine:
+            if let e = engineAt(w) {
+                selection = .engine(e.id)
+                drag = .movingEngine(id: e.id, grab: CGPoint(x: w.x - CGFloat(e.x), y: w.y - CGFloat(e.y)), base: base)
+            } else { drag = .ignored }
         case .shape:
             let erase = NSEvent.modifierFlags.contains(.option) || pendingShape.contains(Tile(tile(w).x, tile(w).y))
             drag = .painting(erase: erase)
@@ -388,6 +416,12 @@ struct CanvasView: View {
                 s.mounts[i].x = Int((w.x - grab.x).rounded()); s.mounts[i].y = Int((w.y - grab.y).rounded())
                 draft = s
             }
+        case .movingEngine(let id, let grab, let base):
+            var s = base
+            if case .generated(var p) = s.art, let i = p.customEngines.firstIndex(where: { $0.id == id }) {
+                p.customEngines[i].x = Int((w.x - grab.x).rounded()); p.customEngines[i].y = Int((w.y - grab.y).rounded())
+                s.art = .generated(p); draft = s
+            }
         case .painting(let erase):
             let t = tile(w), k = Tile(t.x, t.y)
             if erase { pendingShape.remove(k) }
@@ -413,7 +447,7 @@ struct CanvasView: View {
             s.rooms.append(r)
             selection = .room(r.id)
             commit(s)
-        case .movingRoom, .resizingRoom, .movingMount, .movingArt:
+        case .movingRoom, .resizingRoom, .movingMount, .movingArt, .movingEngine:
             if let d = draft { commit(d) }
         case .painting:
             break
@@ -422,6 +456,14 @@ struct CanvasView: View {
                 var s = ship
                 let e = nearestEdge(w)
                 s.toggleDoor(x: e.x, y: e.y, vertical: e.vertical)
+                commit(s)
+            } else if tool == .engine, !moved, engineAt(w) == nil, case .generated(var p) = ship.art {
+                var s = ship
+                if p.engineLayout != .custom { p.engineLayout = .custom }
+                let e = EnginePlacement(x: Int(w.x.rounded()), y: Int(w.y.rounded()))
+                p.customEngines.append(e)
+                s.art = .generated(p)
+                selection = .engine(e.id)
                 commit(s)
             } else if tool == .mount, !moved, mountAt(w) == nil {
                 var s = ship

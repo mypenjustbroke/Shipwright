@@ -197,6 +197,21 @@ public enum StripeStyle: String, Codable, CaseIterable, Hashable, Sendable {
     public var displayName: String { self == .styleDefault ? "Style default" : rawValue.capitalized }
 }
 
+public enum EngineLayout: String, Codable, CaseIterable, Hashable, Sendable {
+    case single, perProng, custom
+    public var displayName: String {
+        switch self { case .single: return "Single (stern)"; case .perProng: return "One per prong"; case .custom: return "Custom placement" }
+    }
+}
+
+/// A hand-placed engine: where it joins the hull (grid px), facing backwards (left).
+public struct EnginePlacement: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var x: Int, y: Int
+    public var size: Int          // half-height in px
+    public init(id: UUID = UUID(), x: Int, y: Int, size: Int = 28) { self.id = id; self.x = x; self.y = y; self.size = size }
+}
+
 public enum HullContour: String, Codable, CaseIterable, Hashable, Sendable {
     case rounded, sloped, blocky
     public var displayName: String {
@@ -252,20 +267,30 @@ public struct HullLook: Codable, Hashable, Sendable {
     }
 }
 
-/// The fixed hull kit: 11 styles × 3 noses × 3 tails × 3 fins × 3 pods = 891 base looks.
+/// The fixed hull kit: 11 styles × 3 noses × 6 engine styles × 3 fins × 3 pods = 1,782 base looks.
 public struct HullParams: Codable, Hashable, Sendable {
-    public static let noseCount = 3, tailCount = 3, finCount = 3, podCount = 3
+    public static let noseCount = 3, tailCount = 6, finCount = 3, podCount = 3
     public static var combinations: Int { HullStyle.allCases.count * noseCount * tailCount * finCount * podCount }
 
     public var style: HullStyle
     public var nose: Int, tail: Int, fins: Int, pods: Int
     public var look: HullLook = HullLook()
+    /// Where engines go. Older files decode as `.single` (the original behaviour).
+    public var engineLayout: EngineLayout = .perProng
+    public var engineScale: Double = 1.0
+    public var plume: Amount = .none
+    public var customEngines: [EnginePlacement] = []
+    /// Custom engines are mirrored top ↔ bottom about the ship's centre line.
+    public var symmetricEngines: Bool = true
+
     public init(style: HullStyle = .federation, nose: Int = 0, tail: Int = 0, fins: Int = 0, pods: Int = 0,
                 look: HullLook = HullLook()) {
         self.style = style; self.nose = nose; self.tail = tail; self.fins = fins; self.pods = pods; self.look = look
     }
 
-    private enum CodingKeys: String, CodingKey { case style, nose, tail, fins, pods, look }
+    private enum CodingKeys: String, CodingKey {
+        case style, nose, tail, fins, pods, look, engineLayout, engineScale, plume, customEngines, symmetricEngines
+    }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         style = try c.decodeIfPresent(HullStyle.self, forKey: .style) ?? .federation
@@ -274,6 +299,11 @@ public struct HullParams: Codable, Hashable, Sendable {
         fins = try c.decodeIfPresent(Int.self, forKey: .fins) ?? 0
         pods = try c.decodeIfPresent(Int.self, forKey: .pods) ?? 0
         look = try c.decodeIfPresent(HullLook.self, forKey: .look) ?? HullLook()
+        engineLayout = try c.decodeIfPresent(EngineLayout.self, forKey: .engineLayout) ?? .single
+        engineScale = try c.decodeIfPresent(Double.self, forKey: .engineScale) ?? 1.0
+        plume = try c.decodeIfPresent(Amount.self, forKey: .plume) ?? .none
+        customEngines = try c.decodeIfPresent([EnginePlacement].self, forKey: .customEngines) ?? []
+        symmetricEngines = try c.decodeIfPresent(Bool.self, forKey: .symmetricEngines) ?? true
     }
     public static func random<G: RandomNumberGenerator>(using g: inout G) -> HullParams {
         HullParams(style: HullStyle.allCases.randomElement(using: &g)!,

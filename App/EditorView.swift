@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import ShipwrightCore
 
 enum Tool: String, CaseIterable, Identifiable {
-    case select, room, shape, door, mount, art
+    case select, room, shape, door, mount, engine, art
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -12,6 +12,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .shape: return "Shape"
         case .door: return "Doors"
         case .mount: return "Mounts"
+        case .engine: return "Engines"
         case .art: return "Move Art"
         }
     }
@@ -22,6 +23,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .shape: return "scribble.variable"
         case .door: return "door.left.hand.open"
         case .mount: return "scope"
+        case .engine: return "flame"
         case .art: return "hand.draw"
         }
     }
@@ -32,13 +34,14 @@ enum Tool: String, CaseIterable, Identifiable {
         case .shape: return "Paint tiles to sketch any room shape (drag over painted tiles or ⌥-drag to erase). Press Return or “Create Room”."
         case .door: return "Click a wall between two rooms (or a room and space) to add/remove a door or airlock."
         case .mount: return "Click to add a weapon mount; drag to move one."
+        case .engine: return "Click where an engine should join the hull (it faces backwards); drag to move. Switches engines to Custom placement."
         case .art: return "Drag to position your imported hull image under the rooms."
         }
     }
 }
 
 enum Selection: Equatable {
-    case none, room(UUID), door(UUID), mount(UUID)
+    case none, room(UUID), door(UUID), mount(UUID), engine(UUID)
 }
 
 enum InspectorTab: String, CaseIterable, Identifiable {
@@ -153,7 +156,7 @@ struct EditorView: View {
         }
         .onChange(of: tool) { _, t in if t == .door || t == .room || t == .shape { tab = .rooms } }
         .onChange(of: selection) { _, s in
-            if case .room = s { tab = .rooms } else if case .mount = s { tab = .hull }
+            if case .room = s { tab = .rooms } else if case .mount = s { tab = .hull } else if case .engine = s { tab = .hull }
         }
         .sheet(isPresented: Binding(get: { document.needsSetup }, set: { _ in })) {
             SetupView(document: $document).environmentObject(app)
@@ -162,7 +165,7 @@ struct EditorView: View {
     }
 
     private var availableTools: [Tool] {
-        if case .imported = ship.art { return Tool.allCases }
+        if case .imported = ship.art { return Tool.allCases.filter { $0 != .engine } }
         return Tool.allCases.filter { $0 != .art }
     }
 
@@ -190,6 +193,8 @@ struct EditorView: View {
         case .room(let id): s.deleteRoomOrGroup(id: id)
         case .door(let id): s.doors.removeAll { $0.id == id }
         case .mount(let id): s.mounts.removeAll { $0.id == id }
+        case .engine(let id):
+            if case .generated(var p) = s.art { p.customEngines.removeAll { $0.id == id }; s.art = .generated(p) }
         case .none: return
         }
         selection = .none

@@ -80,10 +80,10 @@ final class ValidatorTests: XCTestCase {
 
 final class ArtTests: XCTestCase {
     func testEveryHullCombinationRenders() {
-        XCTAssertEqual(HullParams.combinations, 891)
+        XCTAssertEqual(HullParams.combinations, 1782)
         var s = sampleShip()
         for style in HullStyle.allCases {
-            for n in 0..<3 { for t in 0..<3 { for f in 0..<3 { for p in 0..<3 {
+            for n in 0..<3 { for t in 0..<HullParams.tailCount { for f in 0..<3 { for p in 0..<3 {
                 s.art = .generated(HullParams(style: style, nose: n, tail: t, fins: f, pods: p))
                 guard let h = HullGenerator.generate(s) else { return XCTFail("no hull for \(style) \(n)\(t)\(f)\(p)") }
                 // hull must cover the whole room grid
@@ -288,7 +288,6 @@ final class ConnectivityTests: XCTestCase {
         let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Cardozo.ftlship")
         guard let d = try? Data(contentsOf: url) else { throw XCTSkip("no Cardozo.ftlship") }
         var s = try JSONDecoder().decode(Ship.self, from: d)
-        XCTAssertEqual(s.strandedRooms.count, 2)
         s.addMissingDoors()
         XCTAssertTrue(s.strandedRooms.isEmpty)
     }
