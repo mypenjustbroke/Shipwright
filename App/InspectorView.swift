@@ -31,7 +31,7 @@ struct InspectorView: View {
                     case .loadout: LoadoutPane(ship: $ship, preview: preview)
                     case .hull: HullPane(ship: $ship, selection: $selection)
                     case .customize: CustomizationPane(ship: $ship)
-                    case .check: CheckPane(ship: ship, export: export, exportToMods: exportToMods)
+                    case .check: CheckPane(ship: $ship, export: export, exportToMods: exportToMods)
                     }
                 }
                 .padding(12)
@@ -459,7 +459,7 @@ struct HullPane: View {
 
 struct CheckPane: View {
     @EnvironmentObject var app: AppModel
-    let ship: Ship
+    @Binding var ship: Ship
     let export: () -> Void
     let exportToMods: () -> Void
 
@@ -473,6 +473,16 @@ struct CheckPane: View {
                 Label(i.message, systemImage: i.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill")
                     .foregroundStyle(i.severity == .error ? .red : .orange)
                     .font(.callout)
+            }
+            if !ship.strandedRooms.isEmpty {
+                Button {
+                    var t = ship
+                    let n = t.addMissingDoors()
+                    ship = t
+                    if n == 0 { NSSound.beep() }
+                } label: { Label("Add Missing Doors", systemImage: "door.left.hand.open") }
+                Text("Adds one door from each cut-off room to a neighbouring room. Rooms that don't touch any other room need to be moved first.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         } header: { header("Validation") }
 

@@ -30,14 +30,14 @@ public enum Validator {
             if let a, a == b { err("Door at (\(d.x), \(d.y)) is inside a single room.") }
         }
 
-        // Connectivity
+        // Connectivity: name the rooms that are cut off from the main ship
         if ship.rooms.count > 1 {
-            var adj = [Int: Set<Int>]()
-            for d in ship.doors { if case let (a?, b?) = ship.doorRooms(d), a != b { adj[a, default: []].insert(b); adj[b, default: []].insert(a) } }
-            var seen: Set<Int> = [0], stack = [0]
-            while let n = stack.popLast() { for m in adj[n] ?? [] where seen.insert(m).inserted { stack.append(m) } }
-            let cut = ship.rooms.indices.filter { !seen.contains($0) }
-            if !cut.isEmpty { err("\(cut.count) room(s) can't be reached through doors — crew would be stranded.") }
+            let stranded = ship.strandedRooms
+            if !stranded.isEmpty {
+                let names = stranded.map(ship.roomLabel)
+                let list = names.count <= 4 ? names.joined(separator: ", ") : names.prefix(4).joined(separator: ", ") + " and \(names.count - 4) more"
+                err("No inside door connects \(list) to the rest of the ship — crew can't reach \(stranded.count == 1 ? "it" : "them"). Add a door with the Doors tool, or use “Add Missing Doors”. (Outlined in red on the canvas.)")
+            }
         }
 
         // Systems

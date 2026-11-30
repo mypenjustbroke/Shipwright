@@ -25,7 +25,7 @@ final class ShapeTests: XCTestCase {
         for d in s.doors { let (a, b) = s.doorRooms(d); XCTAssertNotNil(a); XCTAssertNotNil(b); XCTAssertNotEqual(a, b) }
         XCTAssertEqual(s.tiles(ofRoom: big), archTiles())
         // valid on its own (connected via the joining doors)
-        XCTAssertFalse(Validator.check(s).contains { $0.message.contains("reached") })
+        XCTAssertFalse(Validator.check(s).contains { $0.message.contains("No inside door") })
     }
 
     func testRejectsBadShapes() {

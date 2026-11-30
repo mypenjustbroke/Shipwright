@@ -64,7 +64,7 @@ final class ValidatorTests: XCTestCase {
         s.doors.append(Door(x: 40, y: 40, vertical: true))           // floating
         s.mounts = []
         let msgs = Validator.check(s).filter { $0.severity == .error }.map(\.message).joined(separator: "|")
-        XCTAssertTrue(msgs.contains("overlap")); XCTAssertTrue(msgs.contains("reached"))
+        XCTAssertTrue(msgs.contains("overlap")); XCTAssertTrue(msgs.contains("No inside door"))
         XCTAssertTrue(msgs.contains("isn't touching")); XCTAssertTrue(msgs.contains("mount"))
     }
 
@@ -261,5 +261,35 @@ final class PathInputTests: XCTestCase {
         XCTAssertEqual(PathInput.clean("file:///Users/me/My%20Mods/"), "/Users/me/My Mods")
         XCTAssertEqual(PathInput.clean("'/tmp/x (1)'"), "/tmp/x (1)")
         XCTAssertEqual(PathInput.clean(""), "")
+    }
+}
+
+final class ConnectivityTests: XCTestCase {
+    func testNamesOnlyTheStrandedRoomsEvenWhenRoomZeroIsOne() {
+        var s = sampleShip()
+        // cut the engines (room 0) off: remove the door between engines and oxygen
+        s.doors.removeAll { $0.x == 2 && $0.y == 0 && $0.vertical }
+        XCTAssertEqual(s.strandedRooms, [0])
+        let msg = Validator.check(s).first { $0.message.contains("No inside door") }?.message ?? ""
+        XCTAssertTrue(msg.contains("Engines room"), msg)
+        XCTAssertFalse(msg.contains("4 room"), msg)
+    }
+
+    func testAddMissingDoorsReconnects() {
+        var s = sampleShip()
+        s.doors.removeAll { $0.vertical && (($0.x == 2 && $0.y == 0) || ($0.x == 7 && $0.y == 1)) }   // strand engines + pilot
+        XCTAssertEqual(Set(s.strandedRooms), [0, 4])
+        XCTAssertEqual(s.addMissingDoors(), 2)
+        XCTAssertTrue(s.strandedRooms.isEmpty)
+        XCTAssertFalse(Validator.check(s).contains { $0.message.contains("No inside door") })
+    }
+
+    func testUsersCardozoShipIfPresent() throws {
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads/Cardozo.ftlship")
+        guard let d = try? Data(contentsOf: url) else { throw XCTSkip("no Cardozo.ftlship") }
+        var s = try JSONDecoder().decode(Ship.self, from: d)
+        XCTAssertEqual(s.strandedRooms.count, 2)
+        s.addMissingDoors()
+        XCTAssertTrue(s.strandedRooms.isEmpty)
     }
 }

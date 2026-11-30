@@ -193,6 +193,12 @@ struct CanvasView: View {
             ctx.stroke(p, with: .color(.black.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
         }
 
+        // rooms the crew can't reach from the rest of the ship
+        for i in ship.strandedRooms where ship.rooms.indices.contains(i) {
+            let rr = rect(ship.rooms[i])
+            ctx.stroke(Path(rr.insetBy(dx: 1.5, dy: 1.5)), with: .color(.red), style: StrokeStyle(lineWidth: 3, dash: [6, 4]))
+        }
+
         // selection (a shaped room highlights as one)
         if case .room(let id) = selection, let sel = ship.room(id: id) {
             let members = sel.groupID.map { ship.groupMembers($0) } ?? [sel]
