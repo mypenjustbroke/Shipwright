@@ -357,3 +357,37 @@ final class AttributionTests: XCTestCase {
         XCTAssertNil(try JSONDecoder().decode(Ship.self, from: JSONSerialization.data(withJSONObject: json)).creator)
     }
 }
+
+final class BuyableSystemsTests: XCTestCase {
+    func testEveryBuyableSystemGetsARoomWhenThereAreEnough() throws {
+        var s = sampleShip()                         // 5 rooms, all with systems
+        for i in 0..<10 { s.rooms.append(Room(x: i, y: 3, w: 1, h: 2)) }   // plenty of empty rooms
+        let plan = BuyableSystems.plan(s, catalog: Fixture.catalog)
+        XCTAssertTrue(plan.unplaced.isEmpty, "\(plan.unplaced)")
+        let kinds = Set(plan.placed.map(\.kind))
+        XCTAssertTrue(kinds.isSuperset(of: [.drones, .teleporter, .hacking, .mind, .battery, .medbay, .clonebay, .doors, .sensors]))
+        XCTAssertTrue(plan.placed.allSatisfy { !$0.start })
+        // only Medbay + Clone Bay share a room
+        let byRoom = Dictionary(grouping: plan.placed + s.systems, by: \.roomID)
+        for (_, v) in byRoom where v.count > 1 { XCTAssertEqual(Set(v.map(\.kind)), [.medbay, .clonebay]) }
+        // exported blueprint lists them with start="false"
+        let bp = ModExporter.blueprintAppend(BuyableSystems.completed(s, catalog: Fixture.catalog), assetName: "x")
+        XCTAssertTrue(bp.contains("<teleporter power=\"1\""))
+        XCTAssertTrue(bp.contains("start=\"false\""))
+    }
+
+    func testWarnsWhenTooFewRooms() {
+        let s = sampleShip()                         // no empty rooms
+        let plan = BuyableSystems.plan(s, catalog: nil)
+        XCTAssertFalse(plan.unplaced.isEmpty)
+        XCTAssertTrue(Validator.check(s).contains { $0.message.contains("No room left for") })
+    }
+
+    func testRespectsSystemsTheUserPlaced() {
+        var s = sampleShip()
+        let r = Room(x: 0, y: 3, w: 2, h: 2); s.rooms.append(r)
+        s.systems.append(SystemAssignment(kind: .teleporter, roomID: r.id, power: 1, start: false))
+        let plan = BuyableSystems.plan(s, catalog: nil)
+        XCTAssertFalse(plan.placed.contains { $0.kind == .teleporter })
+    }
+}

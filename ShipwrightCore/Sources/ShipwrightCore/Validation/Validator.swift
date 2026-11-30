@@ -40,6 +40,13 @@ public enum Validator {
             }
         }
 
+        // Systems the player could buy in a shop but that would have no room to install into
+        let buy = BuyableSystems.plan(ship, catalog: catalog)
+        if !buy.unplaced.isEmpty {
+            let names = buy.unplaced.map(\.displayName).joined(separator: ", ")
+            warn("No room left for \(names). FTL shops still sell \(buy.unplaced.count == 1 ? "it" : "them"), but a bought system needs its own empty room to install into — otherwise the scrap is wasted. Add \(buy.unplaced.count) more empty room\(buy.unplaced.count == 1 ? "" : "s") (any size).")
+        }
+
         // Shaped rooms that could be split with fewer/shorter inside walls
         for g in Set(ship.rooms.compactMap(\.groupID)) {
             let members = ship.groupMembers(g)

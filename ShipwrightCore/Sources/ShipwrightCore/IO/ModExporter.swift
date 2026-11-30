@@ -29,7 +29,8 @@ public enum ModExporter {
     public static func files(for input: Ship, catalog: GameCatalog?) throws -> [String: Data] {
         let issues = Validator.check(input, catalog: catalog)
         guard !issues.contains(where: { $0.severity == .error }) else { throw ExportError.invalid(issues) }
-        let ship = normalized(input)
+        // give every buyable system a room so shop purchases actually install (like stock ships)
+        let ship = normalized(BuyableSystems.completed(input, catalog: catalog))
         guard let art = ArtRenderer.render(ship, catalog: catalog) else { throw ExportError.art }
         let name = assetName(for: ship.targetSlot)
 

@@ -198,6 +198,31 @@ struct SystemsPane: View {
                 }.buttonStyle(.plain)
             }
         } header: { header("All systems") }
+
+        Section {
+            let plan = BuyableSystems.plan(ship, catalog: app.catalog)
+            if plan.placed.isEmpty && plan.unplaced.isEmpty {
+                Text("Every system is already placed.").foregroundStyle(.secondary)
+            }
+            ForEach(plan.placed) { s in
+                let r = ship.room(id: s.roomID)
+                Button { selection = .room(s.roomID) } label: {
+                    HStack {
+                        Image(systemName: s.kind.symbol).frame(width: 18)
+                        Text(s.kind.displayName)
+                        Spacer()
+                        Text(r.map { "\($0.w)×\($0.h) room at (\($0.x), \($0.y))" } ?? "").foregroundStyle(.secondary).font(.caption)
+                    }
+                }.buttonStyle(.plain)
+            }
+            if !plan.unplaced.isEmpty {
+                Label("No room for \(plan.unplaced.map(\.displayName).joined(separator: ", ")) — add \(plan.unplaced.count) empty room\(plan.unplaced.count == 1 ? "" : "s") so these can be bought.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.orange)
+            }
+            Text("FTL shops sell any system you don't start with, but a bought system can only install into a room the ship reserves for it. Shipwright reserves these automatically on export (only Medbay and Clone Bay share). Assign one yourself (untick “Installed at start”) to choose its room.")
+                .font(.caption).foregroundStyle(.secondary)
+        } header: { header("Buyable later") }
     }
 
     @ViewBuilder
