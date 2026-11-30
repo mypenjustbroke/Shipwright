@@ -50,7 +50,7 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("Export destination") {
+            Section {
                 TextField("Mods folder", text: $app.modsFolderPath, prompt: Text("Paste a folder path, e.g. ~/Games/SlipstreamModManager/mods"))
                     .onSubmit { app.modsFolderPath = AppModel.cleanPath(app.modsFolderPath) }
                 pathStatus(app.modsFolder, isFolder: true)
@@ -60,12 +60,14 @@ struct SettingsView: View {
                 }
                 Text("“Export to Mods Folder” (⇧⌘E) saves the .ftl straight here — normally Slipstream Mod Manager's mods folder. Paste a path (quotes, ~ and Terminal-style escapes are fine) or choose one.")
                     .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                HStack { Text("Export destination"); PathHelpButton(topic: .modsFolder) }
             }
-            Section("Run Slipstream after exporting") {
+            Section {
                 TextField("Slipstream command", text: $app.slipstreamCommand, prompt: Text("Paste the path to modman.command, Slipstream.app or modman.jar"))
                     .onSubmit { app.slipstreamCommand = AppModel.cleanPath(app.slipstreamCommand) }
                 pathStatus(app.slipstreamURL, isFolder: false)
-                Picker("After exporting to the mods folder", selection: $app.slipstreamMode) {
+                Picker("When you choose to open Slipstream", selection: $app.slipstreamMode) {
                     Text("Open Slipstream").tag("open")
                     Text("Patch this ship and launch FTL").tag("patch")
                 }
@@ -86,12 +88,69 @@ struct SettingsView: View {
                     .disabled(app.slipstreamURL == nil)
                 }
                 if let t = testResult { Text(t).font(.caption).foregroundStyle(.secondary) }
-                Text("Leave empty to skip. Runs only after “Export to Mods Folder”.")
+                Text("After an export to the mods folder, Shipwright offers to open Slipstream using this. Leave it empty to skip.")
                     .font(.caption).foregroundStyle(.secondary)
+            } header: {
+                HStack { Text("Slipstream"); PathHelpButton(topic: .slipstream) }
             }
         }
         .formStyle(.grouped)
         .frame(width: 560)
         .padding()
+    }
+}
+
+
+/// "?" button beside a path field, with step-by-step instructions and Slipstream links.
+struct PathHelpButton: View {
+    enum Topic { case modsFolder, slipstream }
+    let topic: Topic
+    @State private var shown = false
+
+    static let forumGuide = URL(string: "https://subsetgames.com/forum/viewtopic.php?p=53693")!
+    static let github = URL(string: "https://github.com/Vhati/Slipstream-Mod-Manager")!
+
+    var body: some View {
+        Button { shown.toggle() } label: { Image(systemName: "questionmark.circle") }
+            .buttonStyle(.borderless)
+            .help("How do I set this?")
+            .popover(isPresented: $shown, arrowEdge: .trailing) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(topic == .modsFolder ? "Finding Slipstream's mods folder" : "Finding Slipstream's command")
+                        .font(.headline)
+                    ForEach(Array(steps.enumerated()), id: \.offset) { i, step in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text("\(i + 1).").monospacedDigit().foregroundStyle(.secondary)
+                            Text(step).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Text("Tip: in Finder, hold ⌥ (Option) and right-click the item ▸ “Copy … as Pathname”, then paste it here.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Divider()
+                    Text("Don't have Slipstream yet?").font(.subheadline.weight(.semibold))
+                    HStack {
+                        Link("Download & guide (FTL forum)", destination: Self.forumGuide)
+                        Link("Slipstream on GitHub", destination: Self.github)
+                    }
+                    .font(.callout)
+                }
+                .padding(16)
+                .frame(width: 380)
+            }
+    }
+
+    private var steps: [String] {
+        switch topic {
+        case .modsFolder:
+            return ["Download Slipstream Mod Manager and unzip it somewhere you'll keep it (for example your Documents folder).",
+                    "Open the unzipped “SlipstreamModManager” folder. Inside it is a folder named “mods” — that's the one.",
+                    "Paste its path here, or click “Choose Folder…” and select that “mods” folder.",
+                    "A green tick means Shipwright found it. Export (⇧⌘E) will now save your ship straight into it."]
+        case .slipstream:
+            return ["In the same “SlipstreamModManager” folder, find “modman.command” (the Mac launcher).",
+                    "The first time, right-click it ▸ Open and confirm, so macOS allows it to run.",
+                    "Paste its path here, or click “Choose…” and select “modman.command”. (A Slipstream app or modman.jar also works.)",
+                    "Click “Test: Open Slipstream” to check. After each export, Shipwright will offer to open it so you can tick your ship and press Patch."]
+        }
     }
 }

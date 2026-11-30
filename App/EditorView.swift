@@ -84,6 +84,9 @@ struct EditorView: View {
     @State private var preview: Preview?
     @State private var draft: Ship?            // in-flight drag edits (committed on mouse-up)
     @State private var alert: AlertInfo?
+    @State private var toastText: String?
+    @State private var banner: ExportBanner?
+    @State private var lastExport: URL?
     @State private var showGrid = true
     @State private var showShield = true
     @State private var recenter = 0
@@ -113,6 +116,8 @@ struct EditorView: View {
     private var ship: Ship { draft ?? document.ship }
 
     var body: some View {
+        VStack(spacing: 0) {
+        exportBanner
         HSplitView {
             VStack(spacing: 0) {
                 switch viewMode {
@@ -146,6 +151,8 @@ struct EditorView: View {
                           selection: $selection, tab: $tab, export: exportFile, exportToMods: exportToMods)
                 .frame(minWidth: 330, idealWidth: 360, maxWidth: 460)
         }
+        }
+        .overlay(alignment: .top) { toastView }
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Picker("View", selection: $viewMode) {
@@ -163,6 +170,8 @@ struct EditorView: View {
                 .disabled(viewMode != .editor)
             }
             ToolbarItemGroup {
+                Button { exportToMods() } label: { Label("Export", systemImage: "shippingbox").labelStyle(.titleAndIcon) }
+                    .help("Export to Slipstream's mods folder (⇧⌘E)")
                 Button { recenter += 1 } label: { Label("Centre", systemImage: "scope") }.help("Scroll to the ship")
                 Toggle(isOn: $showGrid) { Label("Grid", systemImage: "grid") }.help("Show grid")
                 Toggle(isOn: $showShield) { Label("Shield", systemImage: "shield") }.help("Show shield ellipse")
@@ -170,8 +179,11 @@ struct EditorView: View {
                 Button { zoom = 1 } label: { Text("\(Int(zoom * 100))%").monospacedDigit().frame(width: 44) }
                     .help("Actual size")
                 Button { zoom = min(3, zoom * 1.25) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
-                Button { exportFile() } label: { Label("Export .ftl", systemImage: "square.and.arrow.up") }
-                    .help("Export a Slipstream .ftl mod")
+                Menu {
+                    Button("Export to Slipstream Mods Folder") { exportToMods() }
+                    Button("Export to Custom Location…") { exportFile() }
+                } label: { Label("Share", systemImage: "square.and.arrow.up") }
+                    .help("Export the ship as a .ftl mod")
             }
         }
         .overlay {
@@ -332,6 +344,7 @@ struct EditorView: View {
         return (base.isEmpty ? "Ship" : base) + ".ftl"
     }
 
+    /// Custom location (Save panel). Success shows a toast, not a dialog.
     func exportFile() {
         guard let data = exportData() else { return }
         let p = NSSavePanel()
@@ -339,39 +352,108 @@ struct EditorView: View {
         p.nameFieldStringValue = exportFileName
         if let m = app.modsFolder { p.directoryURL = m }
         guard p.runModal() == .OK, let url = p.url else { return }
-        write(data, to: url)
+        if write(data, to: url) { toast("Exported \(url.lastPathComponent) to \(url.deletingLastPathComponent().lastPathComponent)") }
     }
 
+    /// Toolbar Export: straight into Slipstream's mods folder, then offer to open Slipstream.
     func exportToMods() {
-        guard let folder = app.modsFolder else {
-            alert = AlertInfo(title: "No mods folder set",
-                              message: "Choose Slipstream's mods folder in Settings (⌘,) first, or use Export .ftl Mod… (⌘E).")
+        guard let data = exportData() else { return }
+        guard let folder = app.modsFolder, FileManager.default.fileExists(atPath: folder.path) else {
+            // no mods folder: keep the work safe in Downloads and send them to Preferences
+            let downloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
+            let url = downloads.appendingPathComponent(exportFileName)
+            let saved = write(data, to: url)
+            let a = NSAlert()
+            a.alertStyle = .warning
+            a.messageText = "No Slipstream mods folder set"
+            a.informativeText = (saved ? "Your ship was saved to your Downloads folder as \(url.lastPathComponent) instead.\n\n" : "")
+                + "To export straight into Slipstream, set its mods folder in Preferences ▸ General ▸ Export destination."
+            a.addButton(withTitle: "Open Preferences")
+            a.addButton(withTitle: saved ? "Show in Finder" : "OK")
+            a.addButton(withTitle: "Close")
+            switch a.runModal() {
+            case .alertFirstButtonReturn: openPreferences()
+            case .alertSecondButtonReturn where saved: NSWorkspace.shared.activateFileViewerSelecting([url])
+            default: break
+            }
             return
         }
-        guard let data = exportData() else { return }
         let url = folder.appendingPathComponent(exportFileName)
         guard write(data, to: url) else { return }
-        if app.slipstreamURL != nil {
-            do {
-                let what = try app.runSlipstream(mod: url)
-                alert = AlertInfo(title: "Exported \(url.lastPathComponent)", message: "Saved to \(folder.path).\n\n\(what)")
-            } catch {
-                alert = AlertInfo(title: "Exported, but Slipstream didn't start", message: "Saved to \(folder.path).\n\n\(error.localizedDescription)")
-            }
-        }
+        toast("Exported \(url.lastPathComponent) to Slipstream's mods folder")
+        lastExport = url
+        banner = app.slipstreamURL != nil ? .openSlipstream : .needSlipstreamPath
+    }
+
+    private func openPreferences() {
+        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+    }
+
+    private func toast(_ text: String) {
+        withAnimation { toastText = text }
+        let mine = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { if toastText == mine { withAnimation { toastText = nil } } }
     }
 
     @discardableResult
     private func write(_ data: Data, to url: URL) -> Bool {
         do {
             try data.write(to: url, options: .atomic)
-            let slot = app.slotChoices.first { $0.id == document.ship.targetSlot }?.label ?? document.ship.targetSlot
-            alert = AlertInfo(title: "Exported \(url.lastPathComponent)",
-                              message: "Saved to \(url.deletingLastPathComponent().path).\n\nIn Slipstream Mod Manager, tick it and press Patch. In FTL it replaces \(slot) in the hangar.")
             return true
         } catch {
             alert = AlertInfo(title: "Export failed", message: error.localizedDescription)
             return false
+        }
+    }
+
+    // MARK: export banner (top of window)
+
+    enum ExportBanner { case openSlipstream, needSlipstreamPath }
+
+    @ViewBuilder
+    private var exportBanner: some View {
+        if let b = banner {
+            HStack(spacing: 12) {
+                Image(systemName: b == .openSlipstream ? "shippingbox.and.arrow.backward" : "questionmark.folder")
+                    .foregroundStyle(.secondary)
+                switch b {
+                case .openSlipstream:
+                    Text(app.slipstreamMode == "patch" ? "Patch this ship into FTL with Slipstream and start the game?" : "Open Slipstream to patch your ship into FTL?")
+                    Spacer()
+                    Button("Not Now") { withAnimation { banner = nil } }
+                    Button(app.slipstreamMode == "patch" ? "Patch & Play" : "Open Slipstream") {
+                        withAnimation { banner = nil }
+                        do { toast(try app.runSlipstream(mod: lastExport)) }
+                        catch { alert = AlertInfo(title: "Couldn't start Slipstream", message: error.localizedDescription) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                case .needSlipstreamPath:
+                    Text("Set Slipstream's path in Preferences to open it from here and patch your ship into FTL.")
+                    Spacer()
+                    Button("Not Now") { withAnimation { banner = nil } }
+                    Button("Open Preferences") { withAnimation { banner = nil }; openPreferences() }
+                        .buttonStyle(.borderedProminent)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
+            .transition(.move(edge: .top).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
+    private var toastView: some View {
+        if let t = toastText {
+            Label(t, systemImage: "checkmark.circle.fill")
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(Capsule().fill(.regularMaterial))
+                .overlay(Capsule().strokeBorder(.green.opacity(0.5)))
+                .shadow(radius: 6, y: 2)
+                .padding(.top, banner == nil ? 12 : 56)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .allowsHitTesting(false)
         }
     }
 }
