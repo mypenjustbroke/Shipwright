@@ -1,0 +1,289 @@
+import Foundation
+
+public let tileSize = 35
+
+public struct Room: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var x: Int, y: Int, w: Int, h: Int
+    public init(id: UUID = UUID(), x: Int, y: Int, w: Int, h: Int) {
+        self.id = id; self.x = x; self.y = y; self.w = w; self.h = h
+    }
+    public func contains(tileX: Int, tileY: Int) -> Bool {
+        tileX >= x && tileX < x + w && tileY >= y && tileY < y + h
+    }
+    public func overlaps(_ o: Room) -> Bool {
+        x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h
+    }
+}
+
+/// A door sits on a tile edge. `vertical == true`: on the LEFT wall of tile (x, y),
+/// joining (x-1, y) and (x, y). `vertical == false`: on the TOP wall of tile (x, y),
+/// joining (x, y-1) and (x, y). If one side is empty space the door is an airlock.
+public struct Door: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var x: Int, y: Int
+    public var vertical: Bool
+    public init(id: UUID = UUID(), x: Int, y: Int, vertical: Bool) {
+        self.id = id; self.x = x; self.y = y; self.vertical = vertical
+    }
+    public var sideTiles: ((Int, Int), (Int, Int)) {
+        vertical ? ((x - 1, y), (x, y)) : ((x, y - 1), (x, y))
+    }
+}
+
+public enum SystemKind: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case pilot, doors, sensors, medbay, clonebay, oxygen, shields, engines, weapons, drones
+    case teleporter, cloaking, artillery, battery, mind, hacking
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .pilot: return "Piloting"
+        case .doors: return "Doors"
+        case .sensors: return "Sensors"
+        case .medbay: return "Medbay"
+        case .clonebay: return "Clone Bay"
+        case .oxygen: return "Oxygen"
+        case .shields: return "Shields"
+        case .engines: return "Engines"
+        case .weapons: return "Weapons"
+        case .drones: return "Drone Control"
+        case .teleporter: return "Teleporter"
+        case .cloaking: return "Cloaking"
+        case .artillery: return "Artillery"
+        case .battery: return "Backup Battery"
+        case .mind: return "Mind Control"
+        case .hacking: return "Hacking"
+        }
+    }
+
+    public var maxPower: Int {
+        switch self {
+        case .shields, .engines, .weapons, .drones: return 8
+        case .battery: return 2
+        case .artillery: return 4
+        default: return 3
+        }
+    }
+
+    /// Systems a crew member can man (these have consoles in their interior images).
+    public var isManned: Bool { [.pilot, .doors, .sensors, .shields, .engines, .weapons].contains(self) }
+    public var isSubsystem: Bool { [.pilot, .doors, .sensors, .battery].contains(self) }
+}
+
+public struct ManningSlot: Codable, Hashable, Sendable {
+    public var direction: String   // up / down / left / right
+    public var number: Int         // tile index inside the room
+    public init(direction: String, number: Int) { self.direction = direction; self.number = number }
+}
+
+public struct SystemAssignment: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var kind: SystemKind
+    public var roomID: UUID
+    public var power: Int
+    public var start: Bool
+    public var interiorImage: String?
+    public var slot: ManningSlot?
+    public init(id: UUID = UUID(), kind: SystemKind, roomID: UUID, power: Int, start: Bool = true,
+                interiorImage: String? = nil, slot: ManningSlot? = nil) {
+        self.id = id; self.kind = kind; self.roomID = roomID; self.power = power
+        self.start = start; self.interiorImage = interiorImage; self.slot = slot
+    }
+}
+
+public enum MountSlide: String, Codable, CaseIterable, Hashable, Sendable {
+    case up, down, left, right, no
+}
+
+/// Weapon mount; position is in room-grid pixel space (0,0 = top-left of the room grid),
+/// so it survives hull regeneration.
+public struct WeaponMount: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var x: Int, y: Int
+    public var rotate: Bool
+    public var mirror: Bool
+    public var slide: MountSlide
+    public var gib: Int?
+    public init(id: UUID = UUID(), x: Int, y: Int, rotate: Bool = true, mirror: Bool = false,
+                slide: MountSlide = .up, gib: Int? = nil) {
+        self.id = id; self.x = x; self.y = y; self.rotate = rotate; self.mirror = mirror
+        self.slide = slide; self.gib = gib
+    }
+}
+
+public struct CrewEntry: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var species: String
+    public var count: Int
+    public init(id: UUID = UUID(), species: String, count: Int) { self.id = id; self.species = species; self.count = count }
+}
+
+public struct ShieldEllipse: Codable, Hashable, Sendable {
+    public var a: Int, b: Int, x: Int, y: Int
+    public init(a: Int, b: Int, x: Int, y: Int) { self.a = a; self.b = b; self.x = x; self.y = y }
+}
+
+public struct ScreenOffsets: Codable, Hashable, Sendable {
+    public var x: Int, y: Int, vertical: Int, horizontal: Int
+    public init(x: Int, y: Int, vertical: Int = 0, horizontal: Int = 0) {
+        self.x = x; self.y = y; self.vertical = vertical; self.horizontal = horizontal
+    }
+}
+
+public struct Range2: Codable, Hashable, Sendable {
+    public var min: Double, max: Double
+    public init(_ min: Double, _ max: Double) { self.min = min; self.max = max }
+}
+
+public struct GibPiece: Codable, Hashable, Sendable {
+    public var png: Data
+    public var x: Int, y: Int            // relative to hull image top-left
+    public var velocity: Range2, direction: Range2, angular: Range2
+    public init(png: Data, x: Int, y: Int, velocity: Range2, direction: Range2, angular: Range2) {
+        self.png = png; self.x = x; self.y = y
+        self.velocity = velocity; self.direction = direction; self.angular = angular
+    }
+}
+
+public enum HullStyle: String, Codable, CaseIterable, Hashable, Sendable, Identifiable {
+    case federation, engi, zoltan, rebel
+    public var id: String { rawValue }
+    public var displayName: String {
+        switch self {
+        case .federation: return "Federation"
+        case .engi: return "Engi"
+        case .zoltan: return "Zoltan"
+        case .rebel: return "Rebel"
+        }
+    }
+}
+
+/// The fixed hull kit: 4 styles × 3 noses × 3 tails × 3 fins × 2 pods = 216 looks.
+public struct HullParams: Codable, Hashable, Sendable {
+    public static let noseCount = 3, tailCount = 3, finCount = 3, podCount = 2
+    public static var combinations: Int { HullStyle.allCases.count * noseCount * tailCount * finCount * podCount }
+
+    public var style: HullStyle
+    public var nose: Int, tail: Int, fins: Int, pods: Int
+    public init(style: HullStyle = .federation, nose: Int = 0, tail: Int = 0, fins: Int = 0, pods: Int = 0) {
+        self.style = style; self.nose = nose; self.tail = tail; self.fins = fins; self.pods = pods
+    }
+    public static func random<G: RandomNumberGenerator>(using g: inout G) -> HullParams {
+        HullParams(style: HullStyle.allCases.randomElement(using: &g)!,
+                   nose: Int.random(in: 0..<noseCount, using: &g), tail: Int.random(in: 0..<tailCount, using: &g),
+                   fins: Int.random(in: 0..<finCount, using: &g), pods: Int.random(in: 0..<podCount, using: &g))
+    }
+}
+
+/// Art the user supplied, or the original art of an imported game ship.
+public struct ImportedArt: Codable, Hashable, Sendable {
+    public var base: Data
+    public var x: Int, y: Int                   // hull top-left relative to the room-grid origin
+    public var floor: Data?
+    public var floorX: Int, floorY: Int         // relative to hull top-left
+    public var cloak: Data?
+    public var cloakX: Int, cloakY: Int         // relative to hull top-left
+    public var shield: Data?
+    public var gibs: [GibPiece]
+    public var miniship: Data?
+    public init(base: Data, x: Int, y: Int, floor: Data? = nil, floorX: Int = 0, floorY: Int = 0,
+                cloak: Data? = nil, cloakX: Int = 0, cloakY: Int = 0, shield: Data? = nil,
+                gibs: [GibPiece] = [], miniship: Data? = nil) {
+        self.base = base; self.x = x; self.y = y; self.floor = floor; self.floorX = floorX; self.floorY = floorY
+        self.cloak = cloak; self.cloakX = cloakX; self.cloakY = cloakY; self.shield = shield
+        self.gibs = gibs; self.miniship = miniship
+    }
+}
+
+public enum ArtMode: Codable, Hashable, Sendable {
+    case generated(HullParams)
+    case imported(ImportedArt)
+}
+
+public struct Ship: Codable, Hashable, Sendable {
+    public var formatVersion = 1
+    /// Player slot this ship replaces, e.g. "PLAYER_SHIP_CIRCLE" (Engi A).
+    public var targetSlot: String
+    public var name: String
+    public var shipClass: String
+    public var desc: String
+
+    public var rooms: [Room] = []
+    public var doors: [Door] = []
+    public var systems: [SystemAssignment] = []
+    public var mounts: [WeaponMount] = []
+
+    public var weaponSlots = 3
+    public var droneSlots = 2
+    public var weapons: [String] = []
+    public var drones: [String] = []
+    public var augments: [String] = []
+    public var missiles = 8
+    public var droneParts = 0
+    public var crew: [CrewEntry] = [CrewEntry(species: "human", count: 3)]
+    public var health = 30
+    public var maxPower = 8
+
+    /// nil = auto-fit around the hull art.
+    public var ellipse: ShieldEllipse?
+    /// nil = auto-centre.
+    public var offsets: ScreenOffsets?
+
+    public var art: ArtMode = .generated(HullParams())
+
+    public init(targetSlot: String = "PLAYER_SHIP_HARD_2", name: String = "The New Ship",
+                shipClass: String = "Custom Cruiser",
+                desc: String = "A custom ship built with Shipwright.") {
+        self.targetSlot = targetSlot; self.name = name; self.shipClass = shipClass; self.desc = desc
+    }
+
+    // MARK: geometry
+
+    public func roomIndex(atTile x: Int, _ y: Int) -> Int? {
+        rooms.firstIndex { $0.contains(tileX: x, tileY: y) }
+    }
+
+    public func room(id: UUID) -> Room? { rooms.first { $0.id == id } }
+
+    /// Room indices on each side of a door (nil = space).
+    public func doorRooms(_ d: Door) -> (Int?, Int?) {
+        let (a, b) = d.sideTiles
+        return (roomIndex(atTile: a.0, a.1), roomIndex(atTile: b.0, b.1))
+    }
+
+    /// Bounding box of all rooms, in tiles.
+    public var gridBounds: (minX: Int, minY: Int, maxX: Int, maxY: Int)? {
+        guard let f = rooms.first else { return nil }
+        var b = (f.x, f.y, f.x + f.w, f.y + f.h)
+        for r in rooms { b = (min(b.0, r.x), min(b.1, r.y), max(b.2, r.x + r.w), max(b.3, r.y + r.h)) }
+        return b
+    }
+
+    public func systems(inRoom id: UUID) -> [SystemAssignment] { systems.filter { $0.roomID == id } }
+
+    /// Remove a room and anything that only made sense with it.
+    public mutating func deleteRoom(id: UUID) {
+        guard let r = room(id: id) else { return }
+        rooms.removeAll { $0.id == id }
+        systems.removeAll { $0.roomID == id }
+        let snapshot = self
+        doors.removeAll { d in
+            let (a, b) = d.sideTiles
+            return (r.contains(tileX: a.0, tileY: a.1) || r.contains(tileX: b.0, tileY: b.1))
+                && snapshot.doorRooms(d) == (nil, nil)
+        }
+    }
+
+    /// Doors whose two sides are both empty space, or that sit inside a single room.
+    public mutating func pruneDanglingDoors() {
+        let snapshot = self
+        doors.removeAll { d in
+            let (a, b) = snapshot.doorRooms(d)
+            return (a == nil && b == nil) || (a != nil && a == b)
+        }
+    }
+
+    public var crewTotal: Int { crew.reduce(0) { $0 + $1.count } }
+}
