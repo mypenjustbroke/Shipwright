@@ -86,6 +86,7 @@ struct ExteriorView: View {
                 }
             }
             Divider()
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
                 Button { animate() } label: {
                     Label(playStart == nil ? "Animate Weapons" : "Replay", systemImage: "play.fill")
@@ -102,16 +103,19 @@ struct ExteriorView: View {
                     .disabled(!(model.scene?.canAnimateThrust ?? false))
                     .help(model.scene?.canAnimateThrust == false ? "Thrust animation needs a generated hull" : "Flickering exhaust; brighter and longer with more engine power")
                 if thrustOn, let sc = model.scene, sc.canAnimateThrust {
-                    Text("Engines \(enginePower(sc))").monospacedDigit().font(.caption)
+                    Text("Engines \(enginePower(sc))").monospacedDigit().font(.caption).fixedSize()
                     Slider(value: Binding(get: { Double(enginePower(sc)) }, set: { power = $0 }), in: 1...8, step: 1)
                         .frame(width: 110)
                         .help("Preview only — the exported hull uses the ship's starting Engines level")
                 }
                 Spacer()
                 Text("Thrust animation is a preview — in game FTL shows the hull's baked-in exhaust.")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
+            .toggleStyle(.checkbox)
+            .fixedSize()
             .padding(.horizontal, 10).padding(.vertical, 6)
+            }
         }
         .task(id: ExteriorKey(ship: ship, slide: slide, catalog: app.catalog != nil)) { model.build(ship, catalog: app.catalog, slide: slide) }
         .onChange(of: model.scene?.frame) { _, _ in refresh() }
@@ -188,6 +192,7 @@ struct DestructionView: View {
                 }
             }
             Divider()
+            ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
                 Button { playStart = Date() } label: { Label("Replay", systemImage: "arrow.counterclockwise") }
                     .disabled(frames.isEmpty)
@@ -199,10 +204,12 @@ struct DestructionView: View {
                 .labelsHidden()
                 .frame(width: 130)
                 Spacer()
-                Text("Explosions, then the six wreckage pieces fly apart using the layout's explosion data (weapons ride with their piece). Timing is approximate.")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text("Explosions, then the six wreckage pieces fly apart using the layout's explosion data. Timing is approximate.")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
             }
+            .fixedSize()
             .padding(.horizontal, 10).padding(.vertical, 6)
+            }
         }
         .task(id: ship) { model.build(ship, catalog: app.catalog, slide: WeaponPreview.defaultSlideDistance) }
         .onChange(of: model.scene?.frame) { _, _ in render() }

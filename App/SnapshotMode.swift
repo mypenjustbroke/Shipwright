@@ -113,6 +113,7 @@ enum SnapshotMode {
         }
 
         shots.append(("view_exterior", AnyView(ViewModeHarness(doc: generated, mode: .exterior)), CGSize(width: 1400, height: 820)))
+        shots.append(("view_exterior_narrow", AnyView(ViewModeHarness(doc: generated, mode: .exterior)), CGSize(width: 1100, height: 700)))
         shots.append(("view_destruction", AnyView(ViewModeHarness(doc: generated, mode: .destruction)), CGSize(width: 1400, height: 820)))
         shots.append(("settings_shortcuts", AnyView(ShortcutsSettingsView().frame(width: 560, height: 900)), CGSize(width: 560, height: 900)))
 

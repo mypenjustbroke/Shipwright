@@ -101,6 +101,8 @@ struct CustomizationPane: View {
         } header: { header("Paint") }
 
         Section {
+            Toggle("System hardware on the hull", isOn: lookBinding(p, \.roomDetail))
+                .help("Deck plating per room, machinery that matches each room's system, and conduits through empty rooms")
             amountPicker("Panel lines", lookBinding(p, \.panelLines))
             amountPicker("Greebles (vents, rivets, antenna)", lookBinding(p, \.greebles))
             amountPicker("Lit windows", lookBinding(p, \.windows))

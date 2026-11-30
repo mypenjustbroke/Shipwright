@@ -112,6 +112,7 @@ final class WeatheringTests: XCTestCase {
     func testWeatheringIsSmoothNotSpeckled() {
         var s = sampleShip()
         var look = HullLook(); look.weathering = .heavy; look.render = .pixel
+        look.roomDetail = false   // measure weathering alone (hardware has intentional 1-px rivets/grilles)
         s.art = .generated(HullParams(style: .pirate, look: look))
         let h = HullGenerator.generate(s)!
         let cv = Canvas(image: h.image)

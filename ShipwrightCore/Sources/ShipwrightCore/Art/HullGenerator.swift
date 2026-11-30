@@ -245,6 +245,13 @@ public enum HullGenerator {
                 if look.panelLines == .heavy, dd > 6.5, dd < 7.5 { canvas.set(x, y, pal.dark.mix(pal.mid, 0.4)) }
             }
         }
+        // deck plating + system hardware over each room, conduits through empty rooms
+        if look.roomDetail {
+            canvas.clip(to: body)
+            RoomDetail.draw(ship: ship, origin: (ox, oy), paint: Painter(c: c, pal: pal, lw: 1))
+            canvas.unclip()
+        }
+
         // rivets along the bevel
         if look.greebles != .none {
             let step = look.greebles == .heavy ? 9 : 17

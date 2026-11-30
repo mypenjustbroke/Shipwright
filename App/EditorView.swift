@@ -127,7 +127,7 @@ struct EditorView: View {
                         Text(tool.help).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         Spacer()
                         Text("\(ship.rooms.count) rooms · \(ship.doors.count) doors · \(ship.mounts.count) mounts")
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundStyle(.secondary).fixedSize()
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
                 case .exterior:
@@ -174,6 +174,7 @@ struct EditorView: View {
             }
         }
         .focusedSceneValue(\.editorActions, EditorActions(perform: perform))
+        .background(WindowAccessor { window in SingleDocumentWindow.adopt(window) })
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand { multiSelect = [] }
         .onChange(of: multiSelect) { _, m in if m.count >= 2 { tab = .rooms } }

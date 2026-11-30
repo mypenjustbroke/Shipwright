@@ -285,6 +285,8 @@ public struct HullLook: Codable, Hashable, Sendable {
     public var fillGaps: Int = 0             // plate over notches up to ~2× this (px)
     public var margin: Int?                  // hull thickness around rooms; nil = style default
     public var customEmblem: PixelEmblem?    // used when emblem == .custom
+    /// Draw per-room deck plating, system hardware and conduits on the hull.
+    public var roomDetail: Bool = true
 
     public init() {}
 
@@ -309,6 +311,7 @@ public struct HullLook: Codable, Hashable, Sendable {
         fillGaps = try c.decodeIfPresent(Int.self, forKey: .fillGaps) ?? d.fillGaps
         margin = try c.decodeIfPresent(Int.self, forKey: .margin)
         customEmblem = try c.decodeIfPresent(PixelEmblem.self, forKey: .customEmblem)
+        roomDetail = try c.decodeIfPresent(Bool.self, forKey: .roomDetail) ?? d.roomDetail
     }
 }
 
