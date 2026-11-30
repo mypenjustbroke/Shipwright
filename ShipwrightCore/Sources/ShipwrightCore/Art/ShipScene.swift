@@ -17,6 +17,9 @@ public struct ShipScene {
     public let enginesPower: Int
     public let plumeLength: Double
 
+    /// How visible the hull stays while cloaked (FTL fades it and overlays the cloak lines).
+    public static let cloakedHullAlpha: CGFloat = 0.3
+
     public struct Thrust: Equatable {
         public var power: Int      // Engines level 1…8 (drives length + brightness)
         public var phase: Int      // animation frame
@@ -77,6 +80,7 @@ public struct ShipScene {
         cv.ctx.interpolationQuality = .none
         if background { paintSpace(cv) }
         let ox = Int(frame.minX), oy = Int(frame.minY)
+        if cloak { cv.ctx.saveGState(); cv.ctx.setAlpha(Self.cloakedHullAlpha) }   // weapons + hull fade together
         for (i, w) in weapons.enumerated() {
             let st = states?.indices.contains(i) == true ? states![i] : WeaponState(slide: 0, frame: 0)
             let r0 = WeaponPreview.weaponRect(w.art, mount: w.mount, extended: false, slideDistance: slideDistance)
@@ -98,7 +102,10 @@ public struct ShipScene {
         } else {
             cv.draw(art.hull, x: art.hullX - ox, y: art.hullY - oy)
         }
-        if cloak { cv.draw(art.cloak, x: art.hullX + art.cloakX - ox, y: art.hullY + art.cloakY - oy) }
+        if cloak {
+            cv.ctx.restoreGState()
+            cv.draw(art.cloak, x: art.hullX + art.cloakX - ox, y: art.hullY + art.cloakY - oy)
+        }
         if shield {
             let sx = Int(ellipseCenter.x) - art.ellipse.a - ox, sy = Int(ellipseCenter.y) - art.ellipse.b - oy
             cv.draw(art.shield, x: sx, y: sy, w: art.ellipse.a * 2, h: art.ellipse.b * 2)

@@ -24,29 +24,49 @@ public enum DerivedArt {
         return (img, ox + bb.minX, oy + bb.minY)
     }
 
-    /// Cyan wireframe glow traced from the hull's silhouette and its strong internal edges.
+    /// FTL-style cloak image: clean 1-px cyan lines tracing the hull's outline and its main structural
+    /// edges, with a soft glow — like the stock `*_cloak.png` files. Grime, weathering and fine texture
+    /// are ignored (edges are found on a smoothed copy and thinned to single pixels).
     public static func cloak(_ hull: CGImage) -> CGImage {
         let src = Canvas(image: hull)
         let W = src.w, H = src.h
         let p = src.pixels
-        func lum(_ x: Int, _ y: Int) -> Int {
-            guard x >= 0, y >= 0, x < W, y < H else { return 0 }
-            let i = (y * W + x) * 4
-            return (Int(p[i]) * 3 + Int(p[i + 1]) * 6 + Int(p[i + 2])) / 10
-        }
-        var lines = Mask(w: W, h: H)
+        // smoothed luminance (3×3 box) so texture/weathering doesn't register as structure
+        var lum = [Double](repeating: 0, count: W * H)
         for y in 0..<H { for x in 0..<W {
-            let a = src.alpha(x, y) > 40
-            let edge = a && (src.alpha(x - 1, y) <= 40 || src.alpha(x + 1, y) <= 40 || src.alpha(x, y - 1) <= 40 || src.alpha(x, y + 1) <= 40)
-            let gx = abs(lum(x + 1, y) - lum(x - 1, y)), gy = abs(lum(x, y + 1) - lum(x, y - 1))
-            if edge || (a && gx + gy > 90) { lines.px[y * W + x] = 255 }
+            var s = 0.0, n = 0.0
+            for dy in -1...1 { for dx in -1...1 {
+                let xx = x + dx, yy = y + dy
+                guard xx >= 0, yy >= 0, xx < W, yy < H, src.alpha(xx, yy) > 40 else { continue }
+                let i = (yy * W + xx) * 4
+                s += Double(p[i]) * 0.3 + Double(p[i + 1]) * 0.59 + Double(p[i + 2]) * 0.11; n += 1
+            } }
+            lum[y * W + x] = n > 0 ? s / n : 0
         } }
-        let glow = lines.blurred(2)
+        func L(_ x: Int, _ y: Int) -> Double { (x < 0 || y < 0 || x >= W || y >= H) ? 0 : lum[y * W + x] }
+        var line = Mask(w: W, h: H)
+        for y in 1..<(H - 1) { for x in 1..<(W - 1) {
+            let solid = src.alpha(x, y) > 40
+            guard solid else { continue }
+            // silhouette
+            if src.alpha(x - 1, y) <= 40 || src.alpha(x + 1, y) <= 40 || src.alpha(x, y - 1) <= 40 || src.alpha(x, y + 1) <= 40 {
+                line.px[y * W + x] = 255; continue
+            }
+            // strong structural edges, thinned along the gradient direction
+            let gx = L(x + 1, y) - L(x - 1, y), gy = L(x, y + 1) - L(x, y - 1)
+            let g = abs(gx) + abs(gy)
+            guard g > 70 else { continue }
+            let horizontalEdge = abs(gy) > abs(gx)
+            let n1 = horizontalEdge ? abs(L(x, y + 2) - L(x, y)) + abs(L(x + 1, y + 1) - L(x - 1, y + 1)) : abs(L(x + 2, y) - L(x, y)) + abs(L(x + 1, y + 1) - L(x + 1, y - 1))
+            let n0 = horizontalEdge ? abs(L(x, y) - L(x, y - 2)) + abs(L(x + 1, y - 1) - L(x - 1, y - 1)) : abs(L(x, y) - L(x - 2, y)) + abs(L(x - 1, y + 1) - L(x - 1, y - 1))
+            if g >= n0 && g >= n1 { line.px[y * W + x] = 255 }
+        } }
+        let glow = line.blurred(2)
         let out = Canvas(w: W, h: H)
-        let c = RGB(120, 230, 255)
+        let core = RGB(190, 245, 255), rim = RGB(90, 200, 255)
         for i in 0..<(W * H) {
-            let a = max(lines.px[i], UInt8(min(255, Int(glow.px[i]) * 2)))
-            if a > 0 { out.set(i % W, i / W, c, a) }
+            if line.px[i] > 0 { out.set(i % W, i / W, core, 255) }
+            else if glow.px[i] > 4 { out.set(i % W, i / W, rim, UInt8(min(170, Int(glow.px[i]) * 3))) }
         }
         return out.image()
     }

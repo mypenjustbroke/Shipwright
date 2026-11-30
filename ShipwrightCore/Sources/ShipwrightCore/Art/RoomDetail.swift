@@ -162,13 +162,27 @@ enum RoomDetail {
             let v = r.insetBy(dx: r.width * 0.25, dy: r.height * 0.1)
             p.shaded(v, radius: v.width / 2, base: dark)
             c.fillRounded(v.insetBy(dx: 3, dy: 4), radius: v.width / 2 - 3, RGB(110, 200, 140).cg)
-        case .sensors: // dish + mast
-            let d = min(r.width, r.height) * 0.7
+        case .sensors: // signal dish: mount, parabolic bowl with rings, feed-horn struts, receiver
+            let d = min(r.width, r.height) * 0.92
             let e = CGRect(x: r.midX - d / 2, y: r.midY - d / 2, width: d, height: d)
-            p.shaded(CGPath(ellipseIn: e, transform: nil), base: mid)
-            c.fillEllipse(e.insetBy(dx: d * 0.18, dy: d * 0.18), dark.cg)
-            c.strokeLine([CGPoint(x: e.midX, y: e.midY), CGPoint(x: e.maxX + 4, y: e.minY - 2)], pal.outline.cg, width: 1)
-            p.light(CGPoint(x: e.maxX + 4, y: e.minY - 2), glow, size: 2)
+            // mount plate under the dish
+            p.shaded(CGRect(x: e.midX - d * 0.18, y: e.maxY - d * 0.22, width: d * 0.36, height: d * 0.22), radius: 2, base: dark)
+            // bowl: lit rim, darker inner bowl, concentric rings
+            p.shaded(CGPath(ellipseIn: e, transform: nil), base: pal.light.mix(mid, 0.4))
+            c.fillEllipse(e.insetBy(dx: d * 0.08, dy: d * 0.08), mid.cg)
+            c.fillEllipse(e.insetBy(dx: d * 0.08, dy: d * 0.08).offsetBy(dx: d * 0.04, dy: d * 0.04), mid.mix(dark, 0.35).cg)
+            for k in [0.2, 0.32] {
+                c.setStrokeColor(dark.mix(RGB(0, 0, 0), 0.2).cg); c.setLineWidth(1)
+                c.strokeEllipse(in: e.insetBy(dx: d * k, dy: d * k))
+            }
+            // three feed-horn struts converging on the receiver at the focus
+            let f = CGPoint(x: e.midX - d * 0.05, y: e.midY - d * 0.05)
+            for a in [-0.5 * .pi, 0.17 * .pi, 0.83 * .pi] {
+                let rim = CGPoint(x: e.midX + cos(a) * d * 0.42, y: e.midY + sin(a) * d * 0.42)
+                c.strokeLine([rim, f], pal.outline.cg, width: 1)
+            }
+            p.shaded(CGRect(x: f.x - 3, y: f.y - 3, width: 6, height: 6), radius: 1, base: dark)
+            p.light(CGPoint(x: f.x, y: f.y), glow, size: 1)
         case .doors:   // access hatches
             for m in modules(r, size: 35) {
                 let h = m.insetBy(dx: 4, dy: 4)
