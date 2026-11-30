@@ -116,6 +116,16 @@ enum SnapshotMode {
         shots.append(("view_destruction", AnyView(ViewModeHarness(doc: generated, mode: .destruction)), CGSize(width: 1400, height: 820)))
         shots.append(("settings_shortcuts", AnyView(ShortcutsSettingsView().frame(width: 560, height: 900)), CGSize(width: 560, height: 900)))
 
+        do {
+            var p = HullParams(style: .pirate, nose: 1, tail: 0, fins: 0, pods: 1)
+            p.look.weathering = .heavy
+            var e = HullGenerator.pixelEmblem(from: .skull, style: .pirate); e.scale = 2
+            p.look.customEmblem = e; p.look.emblem = .custom
+            shots.append(("emblem_editor", AnyView(EmblemEditor(params: .constant(p))), CGSize(width: 760, height: 560)))
+            var d = generated; d.ship.art = .generated(p)
+            shots.append(("emblem_weathered_exterior", AnyView(ViewModeHarness(doc: d, mode: .exterior)), CGSize(width: 1400, height: 820)))
+        }
+
         for (name, view, size) in shots {
             let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
             if let only = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_ONLY"], !name.hasPrefix(only) { continue }

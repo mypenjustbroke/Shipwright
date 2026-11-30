@@ -4,10 +4,16 @@ import ShipwrightCore
 /// Look & flair for generated hulls: style, pixel scale, colours, stripes, greebles, decals.
 struct CustomizationPane: View {
     @Binding var ship: Ship
+    @State private var showEmblemEditor = false
 
     var body: some View {
         if case .generated(let p) = ship.art {
             editor(p)
+                .sheet(isPresented: $showEmblemEditor) {
+                    EmblemEditor(params: Binding(get: {
+                        if case .generated(let q) = ship.art { return q }; return p
+                    }, set: { ship.art = .generated($0) }))
+                }
         } else {
             Text("Customization applies to generated hulls. Switch the Hull tab's art to “Generated” to use it.")
                 .foregroundStyle(.secondary)
@@ -98,7 +104,10 @@ struct CustomizationPane: View {
 
         Section {
             Picker("Fin emblem", selection: lookBinding(p, \.emblem)) {
-                ForEach(Emblem.allCases, id: \.self) { Text($0.displayName).tag($0) }
+                ForEach(Emblem.allCases.filter { $0 != .custom || p.look.customEmblem != nil }, id: \.self) { Text($0.displayName).tag($0) }
+            }
+            Button { showEmblemEditor = true } label: {
+                Label(p.look.customEmblem == nil ? "Design Custom Emblem…" : "Edit Custom Emblem…", systemImage: "paintbrush.pointed")
             }
             TextField("Hull registration (e.g. D-761)", text: Binding(
                 get: { p.look.registration },

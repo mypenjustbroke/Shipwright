@@ -289,27 +289,10 @@ public enum HullGenerator {
                 }
             }
         }
-        // weathering: grime blotches + scratches (rust for pirate/rock)
+        // weathering: smooth, gradual wear built from fractal noise (no dots)
         if look.weathering != .none {
-            let n = look.weathering == .heavy ? 90 : 34
-            let grime = pal.rust ? RGB(120, 66, 30) : pal.dark.mix(RGB(0, 0, 0), 0.3)
-            for _ in 0..<n {
-                let x = Int.random(in: bb.minX...bb.maxX, using: &rng), y = Int.random(in: bb.minY...bb.maxY, using: &rng)
-                guard body.on(x, y), dist[y * W + x] > outlineW + 3 else { continue }
-                let r = Int.random(in: 2...(look.weathering == .heavy ? 7 : 4), using: &rng)
-                for yy in (y - r)...(y + r) { for xx in (x - r)...(x + r) where (xx - x) * (xx - x) + (yy - y) * (yy - y) <= r * r {
-                    guard yy >= 0, yy < H, xx >= 0, xx < W, dist[yy * W + xx] > outlineW + 3, Int.random(in: 0..<3, using: &rng) > 0 else { continue }
-                    canvas.blend(xx, yy, grime, 0.65)
-                } }
-            }
-            canvas.clip(to: body)
-            for _ in 0..<(n / 3) {
-                let x = Double.random(in: Double(bb.minX)...Double(bb.maxX), using: &rng)
-                let y = Double.random(in: Double(bb.minY)...Double(bb.maxY), using: &rng)
-                c.strokeLine([P(x, y), P(x + Double.random(in: 6...18, using: &rng), y + Double.random(in: -3...3, using: &rng))],
-                             pal.light.cg(alpha: 0.5), width: 1)
-            }
-            canvas.unclip()
+            Weathering.apply(to: canvas, body: body, dist: dist, outlineW: outlineW, origin: (ox, oy),
+                             heavy: look.weathering == .heavy, rust: pal.rust, pal: pal, seed: seed)
         }
         // outline just outside the body where it isn't covered by parts
         let ring = body.dilated(max(1, look.outline - 1), look.contour == .blocky ? .square : look.contour == .sloped ? .diamond : .round)
@@ -334,7 +317,10 @@ public enum HullGenerator {
 
         // ---- emblem on the fins, registration on the engines
         if look.emblem != .none {
-            for f in finCenters { drawEmblem(look.emblem, at: f, size: 18, in: c, pal: pal) }
+            for f in finCenters {
+                if look.emblem == .custom, let e = look.customEmblem { drawPixelEmblem(e, at: f, in: c, pal: pal) }
+                else { drawEmblem(look.emblem, at: f, size: 18, in: c, pal: pal) }
+            }
         }
         if !look.registration.isEmpty {
             let at = engineBlock == .zero ? CGPoint(x: backX + 30, y: backCY) : CGPoint(x: engineBlock.midX, y: engineBlock.midY)
@@ -508,7 +494,7 @@ public enum HullGenerator {
         let fill = pal.accent.cg, ol = pal.outline.cg
         let r = CGRect(x: p.x - s / 2, y: p.y - s / 2, width: s, height: s)
         switch e {
-        case .none: return
+        case .none, .custom: return
         case .star:
             let pts = (0..<10).map { i -> CGPoint in
                 let a = Double(i) * .pi / 5 - .pi / 2, rr = i % 2 == 0 ? s / 2 : s / 4.5
@@ -542,6 +528,55 @@ public enum HullGenerator {
             c.fillPolygon([CGPoint(x: p.x + 2, y: r.minY), CGPoint(x: p.x - 5, y: p.y + 1), CGPoint(x: p.x, y: p.y + 1),
                            CGPoint(x: p.x - 2, y: r.maxY), CGPoint(x: p.x + 6, y: p.y - 2), CGPoint(x: p.x + 1, y: p.y - 2)], fill, stroke: ol, width: 1)
         }
+    }
+
+    static func tokenColor(_ t: PixelEmblem.Token, emblem e: PixelEmblem, pal: StylePalette) -> RGB? {
+        switch t {
+        case .clear: return nil
+        case .accent: return pal.accent
+        case .accentDark: return pal.accentDark
+        case .outline: return pal.outline
+        case .light: return pal.light
+        case .mid: return pal.mid
+        case .dark: return pal.dark
+        case .glow: return pal.glow
+        case .custom1: return RGB(hex: e.custom1) ?? RGB(255, 255, 255)
+        case .custom2: return RGB(hex: e.custom2) ?? RGB(0, 0, 0)
+        }
+    }
+
+    /// Public colour lookup for editors: what a token looks like on a given style + look.
+    public static func emblemColor(_ t: PixelEmblem.Token, emblem: PixelEmblem, style: HullStyle, look: HullLook) -> RGB? {
+        tokenColor(t, emblem: emblem, pal: StylePalette.of(style).applying(look))
+    }
+
+    static func drawPixelEmblem(_ e: PixelEmblem, at p: CGPoint, in c: CGContext, pal: StylePalette) {
+        let n = PixelEmblem.gridSize, k = CGFloat(max(1, min(2, e.scale)))
+        let x0 = (p.x - CGFloat(n) * k / 2).rounded(), y0 = (p.y - CGFloat(n) * k / 2).rounded()
+        for y in 0..<n { for x in 0..<n {
+            guard let col = tokenColor(e[x, y], emblem: e, pal: pal) else { continue }
+            c.setFillColor(col.cg)
+            c.fill(CGRect(x: x0 + CGFloat(x) * k, y: y0 + CGFloat(y) * k, width: k, height: k))
+        } }
+    }
+
+    /// Turn a built-in emblem into an editable pixel emblem (accent fill + outline).
+    public static func pixelEmblem(from builtIn: Emblem, style: HullStyle) -> PixelEmblem {
+        var e = PixelEmblem()
+        guard builtIn != .none, builtIn != .custom else { return e }
+        let pal = StylePalette.of(style)
+        let n = PixelEmblem.gridSize
+        let cv = Canvas(w: n, h: n)
+        cv.ctx.setShouldAntialias(false)
+        drawEmblem(builtIn, at: CGPoint(x: Double(n) / 2, y: Double(n) / 2), size: CGFloat(n) - 1, in: cv.ctx, pal: pal)
+        for y in 0..<n { for x in 0..<n {
+            let i = (y * n + x) * 4
+            guard cv.pixels[i + 3] >= 128 else { continue }
+            let r = Int(cv.pixels[i]), g = Int(cv.pixels[i + 1]), b = Int(cv.pixels[i + 2])
+            func d(_ c: RGB) -> Int { abs(r - Int(c.r)) + abs(g - Int(c.g)) + abs(b - Int(c.b)) }
+            e[x, y] = d(pal.accent) <= d(pal.outline) ? .accent : .outline
+        } }
+        return e
     }
 
     static func drawText(_ text: String, at p: CGPoint, in c: CGContext, color: RGB, shadow: RGB, vertical: Bool) {

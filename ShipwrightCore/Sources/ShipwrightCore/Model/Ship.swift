@@ -212,6 +212,47 @@ public struct EnginePlacement: Codable, Hashable, Identifiable, Sendable {
     public init(id: UUID = UUID(), x: Int, y: Int, size: Int = 28) { self.id = id; self.x = x; self.y = y; self.size = size }
 }
 
+/// A hand-drawn pixel emblem. Pixels are palette tokens so the emblem recolours with the hull style.
+public struct PixelEmblem: Codable, Hashable, Sendable {
+    public enum Token: UInt8, CaseIterable, Sendable {
+        case clear = 0, accent, accentDark, outline, light, mid, dark, glow, custom1, custom2
+        public var name: String {
+            switch self {
+            case .clear: return "Eraser"; case .accent: return "Accent"; case .accentDark: return "Accent (dark)"
+            case .outline: return "Outline"; case .light: return "Hull light"; case .mid: return "Hull"; case .dark: return "Hull dark"
+            case .glow: return "Glow"; case .custom1: return "Custom 1"; case .custom2: return "Custom 2"
+            }
+        }
+    }
+    public static let gridSize = 16
+    public var pixels: [UInt8] = Array(repeating: 0, count: gridSize * gridSize)
+    public var custom1 = "#FFFFFF"
+    public var custom2 = "#1A1A1A"
+    /// Drawn size on the hull: 1 = 16 px, 2 = 32 px.
+    public var scale = 1
+
+    public init() {}
+
+    public subscript(x: Int, y: Int) -> Token {
+        get { (x >= 0 && y >= 0 && x < Self.gridSize && y < Self.gridSize) ? Token(rawValue: pixels[y * Self.gridSize + x]) ?? .clear : .clear }
+        set { guard x >= 0, y >= 0, x < Self.gridSize, y < Self.gridSize else { return }; pixels[y * Self.gridSize + x] = newValue.rawValue }
+    }
+
+    public var isEmpty: Bool { pixels.allSatisfy { $0 == 0 } }
+
+    /// Flood-fill the 4-connected area of the same token at (x, y).
+    public mutating func fill(x: Int, y: Int, with t: Token) {
+        let target = self[x, y]
+        guard target != t else { return }
+        var stack = [(x, y)]
+        while let (cx, cy) = stack.popLast() {
+            guard cx >= 0, cy >= 0, cx < Self.gridSize, cy < Self.gridSize, self[cx, cy] == target else { continue }
+            self[cx, cy] = t
+            stack += [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)]
+        }
+    }
+}
+
 public enum HullContour: String, Codable, CaseIterable, Hashable, Sendable {
     case rounded, sloped, blocky
     public var displayName: String {
@@ -220,7 +261,7 @@ public enum HullContour: String, Codable, CaseIterable, Hashable, Sendable {
 }
 
 public enum Emblem: String, Codable, CaseIterable, Hashable, Sendable {
-    case none, star, ring, chevron, skull, gear, wings, bolt
+    case none, star, ring, chevron, skull, gear, wings, bolt, custom
     public var displayName: String { rawValue.capitalized }
 }
 
@@ -242,6 +283,7 @@ public struct HullLook: Codable, Hashable, Sendable {
     public var slope: Int = 18               // size of 45° slopes / corner rounding (px)
     public var fillGaps: Int = 0             // plate over notches up to ~2× this (px)
     public var margin: Int?                  // hull thickness around rooms; nil = style default
+    public var customEmblem: PixelEmblem?    // used when emblem == .custom
 
     public init() {}
 
@@ -264,6 +306,7 @@ public struct HullLook: Codable, Hashable, Sendable {
         slope = try c.decodeIfPresent(Int.self, forKey: .slope) ?? d.slope
         fillGaps = try c.decodeIfPresent(Int.self, forKey: .fillGaps) ?? d.fillGaps
         margin = try c.decodeIfPresent(Int.self, forKey: .margin)
+        customEmblem = try c.decodeIfPresent(PixelEmblem.self, forKey: .customEmblem)
     }
 }
 

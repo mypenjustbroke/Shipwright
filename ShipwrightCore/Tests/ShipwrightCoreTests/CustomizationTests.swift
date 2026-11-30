@@ -107,3 +107,62 @@ final class CustomizationTests: XCTestCase {
         XCTAssertNotNil(HullGenerator.generate(s, footprints: fps))
     }
 }
+
+final class WeatheringTests: XCTestCase {
+    func testWeatheringIsSmoothNotSpeckled() {
+        var s = sampleShip()
+        var look = HullLook(); look.weathering = .heavy; look.render = .pixel
+        s.art = .generated(HullParams(style: .pirate, look: look))
+        let h = HullGenerator.generate(s)!
+        let cv = Canvas(image: h.image)
+        // speckle measure: share of interior pixels that differ a lot from both horizontal neighbours
+        var spikes = 0, n = 0
+        for y in stride(from: 2, to: cv.h - 2, by: 1) { for x in 2..<(cv.w - 2) where cv.alpha(x, y) == 255 && cv.alpha(x - 2, y) == 255 && cv.alpha(x + 2, y) == 255 {
+            func lum(_ x: Int) -> Int { let p = (y * cv.w + x) * 4; return Int(cv.pixels[p]) + Int(cv.pixels[p + 1]) + Int(cv.pixels[p + 2]) }
+            let c = lum(x), l = lum(x - 1), r = lum(x + 1)
+            if abs(c - l) > 90 && abs(c - r) > 90 && (c - l) * (c - r) > 0 { spikes += 1 }
+            n += 1
+        } }
+        XCTAssertLessThan(Double(spikes) / Double(max(1, n)), 0.01, "weathering should be gradual, not dotted")
+    }
+
+    func testWriteWeatheringPreview() throws {
+        guard let dir = ProcessInfo.processInfo.environment["SHIPWRIGHT_PREVIEW_DIR"] else { throw XCTSkip("no preview dir") }
+        var s = sampleShip()
+        var imgs: [CGImage] = []
+        for (style, amount) in [(HullStyle.pirate, Amount.heavy), (.federation, .light), (.rock, .heavy), (.engi, .none)] {
+            var look = HullLook(); look.weathering = amount
+            s.art = .generated(HullParams(style: style, look: look))
+            imgs.append(HullGenerator.generate(s)!.image)
+        }
+        let w = imgs.map(\.width).max()!, h = imgs.map(\.height).reduce(0, +)
+        let cv = Canvas(w: w, h: h); var y = 0
+        for i in imgs { cv.draw(i, x: 0, y: y); y += i.height }
+        try PNG.encode(cv.image()).write(to: URL(fileURLWithPath: dir).appendingPathComponent("weathering.png"))
+    }
+}
+
+final class PixelEmblemTests: XCTestCase {
+    func testFillAndPresetsAndRendering() throws {
+        var e = PixelEmblem()
+        e.fill(x: 0, y: 0, with: .accent)
+        XCTAssertEqual(e.pixels.filter { $0 == PixelEmblem.Token.accent.rawValue }.count, 256)
+        let star = HullGenerator.pixelEmblem(from: .star, style: .federation)
+        XCTAssertFalse(star.isEmpty)
+        XCTAssertTrue(star.pixels.contains(PixelEmblem.Token.outline.rawValue))
+        // decodes old looks without the field
+        let old = try JSONDecoder().decode(HullLook.self, from: Data(#"{"emblem":"star"}"#.utf8))
+        XCTAssertNil(old.customEmblem)
+        // renders onto the fins and changes the hull
+        var s = sampleShip()
+        var look = HullLook(); look.emblem = .custom
+        look.customEmblem = star
+        s.art = .generated(HullParams(style: .federation, look: look))
+        let a = HullGenerator.generate(s)!
+        look.customEmblem!.custom1 = "#00FF00"; look.customEmblem!.fill(x: 0, y: 0, with: .custom1)
+        s.art = .generated(HullParams(style: .federation, look: look))
+        let b = HullGenerator.generate(s)!
+        XCTAssertNotEqual(PNG.encode(a.image), PNG.encode(b.image))
+        XCTAssertEqual(HullGenerator.emblemColor(.custom1, emblem: look.customEmblem!, style: .federation, look: look), RGB(0, 255, 0))
+    }
+}
