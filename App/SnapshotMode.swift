@@ -103,6 +103,15 @@ enum SnapshotMode {
             shots.append(("mirror_drawing", AnyView(MirrorHarness(doc: d, shape: pending)), CGSize(width: 1400, height: 820)))
         }
 
+        // shift-selected rooms ready to join
+        do {
+            var d = generated
+            let pick = Set(d.ship.rooms.filter { ($0.x, $0.y) == (2, 1) || ($0.x, $0.y) == (2, 3) }.map(\.id))
+            shots.append(("join_selection", AnyView(JoinHarness(doc: d, pick: pick)), CGSize(width: 1400, height: 820)))
+            _ = d.ship.rooms.count
+            d.needsSetup = false
+        }
+
         for (name, view, size) in shots {
             let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
             if let only = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_ONLY"], !name.hasPrefix(only) { continue }
@@ -159,4 +168,10 @@ private struct MirrorHarness: View {
     var body: some View {
         EditorView(document: $doc, initialTab: .rooms, initialTool: .shape, initialShape: shape, initialMirror: .topBottom)
     }
+}
+
+private struct JoinHarness: View {
+    @State var doc: ShipDocument
+    var pick: Set<UUID>
+    var body: some View { EditorView(document: $doc, initialTab: .rooms, initialMultiSelect: pick) }
 }

@@ -18,6 +18,7 @@ struct CanvasView: View {
     @Binding var pendingShape: Set<Tile>
     var mirrorMode: MirrorMode = .off
     var mirrorAxis2: Int = 0
+    @Binding var multiSelect: Set<UUID>
 
     static let originTiles = CGPoint(x: 15, y: 10)
     static let worldTiles = CGSize(width: 60, height: 36)
@@ -194,6 +195,13 @@ struct CanvasView: View {
             var p = Path(); p.move(to: seg.0); p.addLine(to: seg.1)
             ctx.stroke(p, with: .color(Color(red: 0.86, green: 0.85, blue: 0.82)), lineWidth: 3)
             ctx.stroke(p, with: .color(.black.opacity(0.35)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+        }
+
+        // Shift-click multi-selection (whole shaped rooms highlight)
+        for r in ship.rooms where multiSelect.contains(r.id) || (r.groupID != nil && ship.groupMembers(r.groupID!).contains { multiSelect.contains($0.id) }) {
+            let rr = rect(r)
+            ctx.fill(Path(rr), with: .color(.accentColor.opacity(0.18)))
+            ctx.stroke(Path(rr.insetBy(dx: 2, dy: 2)), with: .color(.accentColor), style: StrokeStyle(lineWidth: 3, dash: [7, 4]))
         }
 
         // rooms the crew can't reach from the rest of the ship
@@ -381,6 +389,16 @@ struct CanvasView: View {
         case .select:
             if let m = mountAt(w) { selection = .mount(m.id); drag = .movingMount(id: m.id, grab: CGPoint(x: w.x - CGFloat(m.x), y: w.y - CGFloat(m.y)), base: base); return }
             if let d = doorAt(w) { selection = .door(d.id); drag = .ignored; return }
+            if let r = roomAt(w), NSEvent.modifierFlags.contains(.shift) {
+                // Shift-click: build a set of rooms to join
+                if multiSelect.isEmpty, case .room(let cur) = selection, cur != r.id { multiSelect.insert(cur) }
+                let unit = r.groupID.map { g in Set(ship.groupMembers(g).map(\.id)) } ?? [r.id]
+                if multiSelect.isDisjoint(with: unit) { multiSelect.insert(r.id) } else { multiSelect.subtract(unit) }
+                selection = .room(r.id)
+                drag = .ignored
+                return
+            }
+            multiSelect = []
             if let r = roomAt(w) {
                 selection = .room(r.id)
                 let rr = rect(r)

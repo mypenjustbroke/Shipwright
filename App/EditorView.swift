@@ -81,19 +81,22 @@ struct EditorView: View {
     @State private var showShield = true
     @State private var recenter = 0
     @State private var pendingShape: Set<Tile> = []
+    @State private var multiSelect: Set<UUID> = []
     @State private var mirrorMode: MirrorMode = .off
     @State private var mirrorAxisOverride: Int?        // doubled tiles; nil = ship centre
 
     struct AlertInfo: Identifiable { let id = UUID(); let title: String; let message: String }
 
     init(document: Binding<ShipDocument>, initialTab: InspectorTab = .ship, initialSelection: Selection? = nil,
-         initialTool: Tool = .select, initialShape: Set<Tile> = [], initialMirror: MirrorMode = .off) {
+         initialTool: Tool = .select, initialShape: Set<Tile> = [], initialMirror: MirrorMode = .off,
+         initialMultiSelect: Set<UUID> = []) {
         _document = document
         _tab = State(initialValue: initialTab)
         _selection = State(initialValue: initialSelection ?? .none)
         _tool = State(initialValue: initialTool)
         _pendingShape = State(initialValue: initialShape)
         _mirrorMode = State(initialValue: initialMirror)
+        _multiSelect = State(initialValue: initialMultiSelect)
     }
 
     private var ship: Ship { draft ?? document.ship }
@@ -104,7 +107,7 @@ struct EditorView: View {
                 CanvasView(ship: ship, preview: preview, tool: tool, selection: $selection, zoom: zoom,
                            showGrid: showGrid, showShield: showShield, catalog: app.catalog,
                            draft: $draft, commit: commit, recenterToken: recenter, pendingShape: $pendingShape,
-                           mirrorMode: mirrorMode, mirrorAxis2: mirrorAxis2)
+                           mirrorMode: mirrorMode, mirrorAxis2: mirrorAxis2, multiSelect: $multiSelect)
                 Divider()
                 HStack {
                     Image(systemName: tool.icon)
@@ -120,6 +123,7 @@ struct EditorView: View {
             InspectorView(ship: Binding(get: { document.ship }, set: { document.ship = $0 }), preview: preview,
                           pendingShape: $pendingShape, createShape: createShape, tool: tool,
                           mirrorMode: $mirrorMode, mirrorAxisOverride: $mirrorAxisOverride, mirrorAxis2: mirrorAxis2,
+                          multiSelect: $multiSelect, joinRooms: joinSelected,
                           selection: $selection, tab: $tab, export: exportFile, exportToMods: exportToMods)
                 .frame(minWidth: 330, idealWidth: 360, maxWidth: 460)
         }
@@ -147,6 +151,13 @@ struct EditorView: View {
         }
         .focusedSceneValue(\.exportActions, ExportActions(exportFile: exportFile, exportToMods: exportToMods))
         .onDeleteCommand(perform: deleteSelection)
+        .background {
+            Button("Join Rooms") { joinSelected() }
+                .keyboardShortcut("j", modifiers: .command)
+                .hidden()
+        }
+        .onExitCommand { multiSelect = [] }
+        .onChange(of: multiSelect) { _, m in if m.count >= 2 { tab = .rooms } }
         .onKeyPress(.return) {
             guard tool == .shape, !pendingShape.isEmpty else { return .ignored }
             createShape(); return .handled
@@ -175,6 +186,24 @@ struct EditorView: View {
     private var availableTools: [Tool] {
         if case .imported = ship.art { return Tool.allCases.filter { $0 != .engine } }
         return Tool.allCases.filter { $0 != .art }
+    }
+
+    func joinSelected() {
+        guard multiSelect.count >= 2 else { return }
+        var s = document.ship
+        do {
+            let r = try s.joinRooms(multiSelect)
+            document.ship = s
+            multiSelect = []
+            selection = .room(r.main)
+            tab = .rooms
+            if !r.dropped.isEmpty {
+                let names = r.dropped.map(\.displayName).joined(separator: ", ")
+                alert = AlertInfo(title: "Rooms joined", message: "A room can only hold one system (Medbay + Clone Bay can share), so the largest room's system was kept and \(names) was removed. Press ⌘Z to undo, or assign \(names) to another room.")
+            }
+        } catch {
+            alert = AlertInfo(title: "Can't join those rooms", message: "\(error)")
+        }
     }
 
     /// Effective mirror axis (doubled tiles).

@@ -156,3 +156,49 @@ final class DecompositionQualityTests: XCTestCase {
         XCTAssertEqual(s.resplitAllShapes(), 0)                                   // already optimal
     }
 }
+
+final class JoinTests: XCTestCase {
+    func testJoinTwoTouchingRoomsKeepsLargestSystemAndOuterDoors() throws {
+        var s = Ship()
+        let a = Room(x: 0, y: 0, w: 2, h: 2), b = Room(x: 2, y: 0, w: 1, h: 1), c = Room(x: 3, y: 0, w: 1, h: 2)
+        s.rooms = [a, b, c]
+        s.doors = [Door(x: 2, y: 0, vertical: true),   // a|b  → becomes inside
+                   Door(x: 3, y: 0, vertical: true)]   // b|c  → outside door, kept
+        s.systems = [SystemAssignment(kind: .shields, roomID: a.id, power: 2), SystemAssignment(kind: .oxygen, roomID: b.id, power: 1)]
+        let r = try s.joinRooms([a.id, b.id])
+        XCTAssertEqual(r.dropped, [.oxygen])
+        XCTAssertEqual(s.systems.map(\.kind), [.shields])
+        XCTAssertTrue(s.groupMembers(s.room(id: r.main)!.groupID!).count >= 2)
+        XCTAssertEqual(s.tiles(ofRoom: r.main).count, 5)
+        XCTAssertTrue(s.doors.contains { $0.x == 3 && $0.y == 0 && $0.vertical })
+        XCTAssertTrue(s.strandedRooms.isEmpty)
+    }
+
+    func testJoinRejectsSeparatedRooms() {
+        var s = Ship()
+        let a = Room(x: 0, y: 0, w: 1, h: 1), b = Room(x: 5, y: 0, w: 1, h: 1)
+        s.rooms = [a, b]
+        XCTAssertThrowsError(try s.joinRooms([a.id, b.id])) { XCTAssertEqual($0 as? JoinError, .notTouching) }
+        XCTAssertEqual(s.rooms.count, 2)
+        XCTAssertThrowsError(try s.joinRooms([a.id])) { XCTAssertEqual($0 as? JoinError, .needTwo) }
+    }
+
+    func testJoinMedbayAndClonebayRoomsKeepsBoth() throws {
+        var s = Ship()
+        let a = Room(x: 0, y: 0, w: 2, h: 2), b = Room(x: 2, y: 0, w: 1, h: 2)
+        s.rooms = [a, b]
+        s.systems = [SystemAssignment(kind: .medbay, roomID: a.id, power: 1), SystemAssignment(kind: .clonebay, roomID: b.id, power: 1, start: false)]
+        let r = try s.joinRooms([a.id, b.id])
+        XCTAssertTrue(r.dropped.isEmpty)
+        XCTAssertEqual(Set(s.systems.map(\.kind)), [.medbay, .clonebay])
+    }
+
+    func testJoiningAnExistingShapeWithARoomExtendsIt() throws {
+        var s = Ship()
+        let main = try s.makeShapedRoom([Tile(0, 0), Tile(1, 0), Tile(0, 1)])
+        let extra = Room(x: 1, y: 1, w: 1, h: 1); s.rooms.append(extra)
+        let r = try s.joinRooms([main, extra.id])
+        XCTAssertEqual(s.tiles(ofRoom: r.main).count, 4)
+        XCTAssertEqual(s.rooms.count, 1)            // 2×2 square → one plain room
+    }
+}

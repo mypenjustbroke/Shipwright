@@ -213,3 +213,63 @@ public extension Ship {
         for i in rooms.indices where rooms[i].groupID == group { rooms[i].groupID = nil }
     }
 }
+
+public enum JoinError: Error, CustomStringConvertible, Equatable {
+    case needTwo, notTouching
+    public var description: String {
+        switch self {
+        case .needTwo: return "Shift-click at least two rooms to join."
+        case .notTouching: return "Those rooms don't all touch each other — joined rooms must form one connected shape."
+        }
+    }
+}
+
+public extension Ship {
+    /// Merge rooms (and any shaped rooms they belong to) into one shaped room.
+    /// Inside doors are rebuilt, outside doors kept. Systems: one per room is allowed (Medbay +
+    /// Clone Bay may share), so the largest room's system wins; the others are returned as dropped.
+    @discardableResult
+    mutating func joinRooms(_ ids: Set<UUID>) throws -> (main: UUID, dropped: [SystemKind]) {
+        // expand to whole groups
+        var memberIDs = Set<UUID>()
+        for id in ids {
+            guard let r = room(id: id) else { continue }
+            if let g = r.groupID { groupMembers(g).forEach { memberIDs.insert($0.id) } } else { memberIDs.insert(id) }
+        }
+        let distinctUnits = Set(rooms.filter { memberIDs.contains($0.id) }.map { $0.groupID ?? $0.id })
+        guard distinctUnits.count >= 2 else { throw JoinError.needTwo }
+        var tiles = Set<Tile>()
+        for r in rooms where memberIDs.contains(r.id) {
+            for dx in 0..<r.w { for dy in 0..<r.h { tiles.insert(Tile(r.x + dx, r.y + dy)) } }
+        }
+        guard ShapedRooms.isConnected(tiles) else { throw JoinError.notTouching }
+
+        // pick which systems survive: largest room first
+        let byArea = rooms.filter { memberIDs.contains($0.id) }.sorted { $0.w * $0.h > $1.w * $1.h }
+        var kept: [SystemAssignment] = [], dropped: [SystemKind] = []
+        for r in byArea {
+            for sys in systems(inRoom: r.id) {
+                let compatible = kept.isEmpty || kept.allSatisfy { [.medbay, .clonebay].contains($0.kind) } && [.medbay, .clonebay].contains(sys.kind)
+                    && !kept.contains { $0.kind == sys.kind }
+                if compatible { kept.append(sys) } else { dropped.append(sys.kind) }
+            }
+        }
+
+        let snapshot = self
+        let memberIdx = Set(rooms.indices.filter { memberIDs.contains(rooms[$0].id) })
+        doors.removeAll { d in
+            let (a, b) = snapshot.doorRooms(d)
+            return a.map(memberIdx.contains) == true && b.map(memberIdx.contains) == true
+        }
+        systems.removeAll { memberIDs.contains($0.roomID) }
+        rooms.removeAll { memberIDs.contains($0.id) }
+        do {
+            let main = try makeShapedRoom(tiles)
+            for var s in kept { s.roomID = main; systems.append(s) }
+            return (main, dropped)
+        } catch {
+            self = snapshot
+            throw error
+        }
+    }
+}

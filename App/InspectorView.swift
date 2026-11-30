@@ -12,6 +12,8 @@ struct InspectorView: View {
     @Binding var mirrorMode: MirrorMode
     @Binding var mirrorAxisOverride: Int?
     let mirrorAxis2: Int
+    @Binding var multiSelect: Set<UUID>
+    let joinRooms: () -> Void
     @Binding var selection: Selection
     @Binding var tab: InspectorTab
     let export: () -> Void
@@ -31,7 +33,8 @@ struct InspectorView: View {
                     switch tab {
                     case .ship: ShipPane(ship: $ship)
                     case .rooms: SystemsPane(ship: $ship, selection: $selection, pendingShape: $pendingShape, createShape: createShape, tool: tool,
-                                             mirrorMode: $mirrorMode, mirrorAxisOverride: $mirrorAxisOverride, mirrorAxis2: mirrorAxis2)
+                                             mirrorMode: $mirrorMode, mirrorAxisOverride: $mirrorAxisOverride, mirrorAxis2: mirrorAxis2,
+                                             multiSelect: $multiSelect, joinRooms: joinRooms)
                     case .loadout: LoadoutPane(ship: $ship, preview: preview)
                     case .hull: HullPane(ship: $ship, selection: $selection)
                     case .customize: CustomizationPane(ship: $ship)
@@ -107,8 +110,30 @@ struct SystemsPane: View {
     @Binding var mirrorMode: MirrorMode
     @Binding var mirrorAxisOverride: Int?
     let mirrorAxis2: Int
+    @Binding var multiSelect: Set<UUID>
+    let joinRooms: () -> Void
 
     var body: some View {
+        if !multiSelect.isEmpty {
+            let units = Set(ship.rooms.filter { multiSelect.contains($0.id) }.map { $0.groupID ?? $0.id })
+            Section {
+                Text(units.count < 2 ? "Shift-click another room to join it." : "\(units.count) rooms selected.")
+                let sysNames = ship.rooms.filter { r in multiSelect.contains(r.id) || (r.groupID != nil && units.contains(r.groupID!)) }
+                    .flatMap { ship.systems(inRoom: $0.id) }.map(\.kind.displayName)
+                if Set(sysNames).count > 1 {
+                    Text("They hold \(Set(sysNames).sorted().joined(separator: ", ")). A room can have one system (Medbay + Clone Bay can share), so the largest room's system is kept.")
+                        .font(.caption).foregroundStyle(.orange)
+                }
+                HStack {
+                    Button("Join into One Room") { joinRooms() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(units.count < 2)
+                    Button("Clear Selection") { multiSelect = [] }
+                }
+                Text("Shift-click rooms on the canvas to add or remove them (⌘J joins, Esc clears). Joined rooms become one shaped room; they must touch.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } header: { header("Join rooms") }
+        }
         if tool == .shape || tool == .room {
             Section {
                 Picker("Mirror", selection: $mirrorMode) {
