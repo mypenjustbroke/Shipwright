@@ -5,6 +5,7 @@ import ShipwrightCore
 struct InspectorView: View {
     @EnvironmentObject var app: AppModel
     @Binding var ship: Ship
+    let preview: Preview?
     @Binding var selection: Selection
     @Binding var tab: InspectorTab
     let export: () -> Void
@@ -24,7 +25,7 @@ struct InspectorView: View {
                     switch tab {
                     case .ship: ShipPane(ship: $ship)
                     case .rooms: SystemsPane(ship: $ship, selection: $selection)
-                    case .loadout: LoadoutPane(ship: $ship)
+                    case .loadout: LoadoutPane(ship: $ship, preview: preview)
                     case .hull: HullPane(ship: $ship, selection: $selection)
                     case .customize: CustomizationPane(ship: $ship)
                     case .check: CheckPane(ship: ship, export: export, exportToMods: exportToMods)
@@ -185,6 +186,7 @@ struct SystemsPane: View {
 struct LoadoutPane: View {
     @EnvironmentObject var app: AppModel
     @Binding var ship: Ship
+    let preview: Preview?
 
     var body: some View {
         Section {
@@ -198,6 +200,8 @@ struct LoadoutPane: View {
             Stepper("Weapon slots: \(ship.weaponSlots)", value: $ship.weaponSlots, in: 1...4)
             itemList($ship.weapons, all: app.catalog?.weapons ?? [], limit: ship.weaponSlots, noun: "weapon")
         } header: { header("Weapons") }
+
+        WeaponPreviewSection(ship: ship, preview: preview)
 
         Section {
             Stepper("Drone slots: \(ship.droneSlots)", value: $ship.droneSlots, in: 0...4)

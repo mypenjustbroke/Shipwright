@@ -34,7 +34,7 @@ enum SnapshotMode {
         var shots: [(String, AnyView, CGSize)] = [
             ("editor_generated", AnyView(EditorHarness(doc: generated, tab: .hull)), CGSize(width: 1400, height: 820)),
             ("editor_systems", AnyView(EditorHarness(doc: generated, tab: .rooms, selectFirstRoom: true)), CGSize(width: 1400, height: 820)),
-            ("editor_loadout", AnyView(EditorHarness(doc: generated, tab: .loadout)), CGSize(width: 1400, height: 820)),
+            ("editor_loadout", AnyView(EditorHarness(doc: generated, tab: .loadout)), CGSize(width: 1400, height: 1500)),
             ("editor_check", AnyView(EditorHarness(doc: generated, tab: .check)), CGSize(width: 1400, height: 820)),
             ("setup", AnyView(SetupView(document: .constant(ShipDocument()))), CGSize(width: 520, height: 420)),
             ("settings", AnyView(SettingsView()), CGSize(width: 560, height: 420)),

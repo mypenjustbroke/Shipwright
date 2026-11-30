@@ -41,3 +41,30 @@ final class WeaponArtTests: XCTestCase {
         }
     }
 }
+
+final class WeaponPreviewTests: XCTestCase {
+    func testSlideOffsetsAndExtendedRect() throws {
+        let c = try Fixture.requireCatalog()
+        let art = try XCTUnwrap(c.weaponArt(forWeapon: "LASER_BURST_3"))
+        XCTAssertNotNil(art.chargedImage)
+        let top = WeaponMount(x: 100, y: -12, rotate: true, mirror: true, slide: .up)
+        let a = WeaponPreview.weaponRect(art, mount: top, extended: false, slideDistance: 15)
+        let b = WeaponPreview.weaponRect(art, mount: top, extended: true, slideDistance: 15)
+        XCTAssertEqual(b.minY, a.minY - 15); XCTAssertEqual(b.minX, a.minX)
+        var none = top; none.slide = .no
+        XCTAssertEqual(WeaponPreview.weaponRect(art, mount: none, extended: true, slideDistance: 15), a)
+    }
+
+    func testRendersBothStates() throws {
+        let c = try Fixture.requireCatalog()
+        var s = sampleShip()
+        s.weapons = ["LASER_BURST_3", "BOMB_BREACH_1"]
+        let h = try XCTUnwrap(ArtRenderer.preview(s, catalog: c))
+        let hull = (image: h.hull, x: h.x, y: h.y, floor: h.floor, fx: h.fx, fy: h.fy)
+        let r = try XCTUnwrap(WeaponPreview.render(ship: s, catalog: c, index: 0, extended: false, hull: hull))
+        let e = try XCTUnwrap(WeaponPreview.render(ship: s, catalog: c, index: 0, extended: true, hull: hull))
+        XCTAssertEqual(r.width, e.width); XCTAssertEqual(r.height, e.height)     // same frame → comparable
+        XCTAssertNotEqual(PNG.encode(r), PNG.encode(e))
+        XCTAssertNil(WeaponPreview.render(ship: s, catalog: c, index: 2, extended: true, hull: hull)) // no weapon
+    }
+}

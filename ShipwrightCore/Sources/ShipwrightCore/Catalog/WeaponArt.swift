@@ -5,6 +5,8 @@ import CoreGraphics
 public struct WeaponArt {
     public var image: CGImage          // frame 0, pointing UP (game's native orientation)
     public var mountX: Int, mountY: Int // anchor pixel inside the frame
+    /// The animation's "charged" frame (ready to fire), if the sheet has one.
+    public var chargedImage: CGImage? = nil
 }
 
 /// Where FTL draws a weapon for a mount: the sprite is mirrored horizontally (if `mirror`),
@@ -38,7 +40,8 @@ public extension WeaponArt {
     }
 
     /// The sprite transformed for a mount (mirror then rotate clockwise), ready to draw at placement.x/y.
-    func transformed(for mount: WeaponMount) -> CGImage {
+    func transformed(for mount: WeaponMount, charged: Bool = false) -> CGImage {
+        let src = charged ? (chargedImage ?? image) : image
         let p = placement(for: mount)
         let cv = Canvas(w: p.w, h: p.h)
         let c = cv.ctx
@@ -53,7 +56,7 @@ public extension WeaponArt {
             c.scaleBy(x: -1, y: 1)
         }
         c.interpolationQuality = .none
-        cv.draw(image, x: 0, y: 0)
+        cv.draw(src, x: 0, y: 0)
         c.restoreGState()
         return cv.image()
     }
@@ -68,11 +71,16 @@ extension GameCatalog {
               let data = data("img/" + sheet.path), let full = PNG.image(data) else { return nil }
         let fx = anim.frameX * sheet.fw, fy = anim.frameY * sheet.fh
         guard let frame = full.cropping(to: CGRect(x: fx, y: fy, width: sheet.fw, height: sheet.fh)) else { return nil }
-        let wa = WeaponArt(image: frame, mountX: anim.mountX, mountY: anim.mountY)
+        var charged: CGImage?
+        if anim.chargedFrame > 0 {
+            let cx = (anim.frameX + anim.chargedFrame) * sheet.fw
+            if cx + sheet.fw <= full.width { charged = full.cropping(to: CGRect(x: cx, y: fy, width: sheet.fw, height: sheet.fh)) }
+        }
+        let wa = WeaponArt(image: frame, mountX: anim.mountX, mountY: anim.mountY, chargedImage: charged)
         weaponArtCache[name] = wa
         return wa
     }
 }
 
-struct WeaponAnimDef { var sheet: String; var frameX: Int; var frameY: Int; var mountX: Int; var mountY: Int }
+struct WeaponAnimDef { var sheet: String; var frameX: Int; var frameY: Int; var mountX: Int; var mountY: Int; var chargedFrame: Int = 0 }
 struct AnimSheetDef { var path: String; var fw: Int; var fh: Int }

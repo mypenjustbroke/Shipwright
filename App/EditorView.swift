@@ -103,7 +103,7 @@ struct EditorView: View {
             }
             .frame(minWidth: 620)
 
-            InspectorView(ship: Binding(get: { document.ship }, set: { document.ship = $0 }),
+            InspectorView(ship: Binding(get: { document.ship }, set: { document.ship = $0 }), preview: preview,
                           selection: $selection, tab: $tab, export: exportFile, exportToMods: exportToMods)
                 .frame(minWidth: 330, idealWidth: 360, maxWidth: 460)
         }

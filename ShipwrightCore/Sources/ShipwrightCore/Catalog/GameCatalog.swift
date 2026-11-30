@@ -83,7 +83,8 @@ public final class GameCatalog: @unchecked Sendable {
                 guard let n = e.attr("name"), let sheet = e.childText("sheet") else { continue }
                 let d = e.child("desc"), m = e.child("mountPoint")
                 weaponAnims[n] = WeaponAnimDef(sheet: sheet, frameX: d?.intAttr("x") ?? 0, frameY: d?.intAttr("y") ?? 0,
-                                               mountX: m?.intAttr("x") ?? 0, mountY: m?.intAttr("y") ?? 0)
+                                               mountX: m?.intAttr("x") ?? 0, mountY: m?.intAttr("y") ?? 0,
+                                               chargedFrame: e.childInt("chargedFrame") ?? 0)
             }
         }
     }
