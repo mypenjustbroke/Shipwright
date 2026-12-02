@@ -349,6 +349,16 @@ final class AttributionTests: XCTestCase {
         let bp = ModExporter.blueprintAppend(s, assetName: "x")
         XCTAssertTrue(bp.contains("<desc>Fast and fragile. A custom ship built by Ada with Shipwright.</desc>"))
         // stored in the .ftlship and survives a round trip
+        // with a version: "with Shipwright 1.1.", and older sentences (any version) are replaced, not duplicated
+        Ship.appVersion = "1.1"
+        defer { Ship.appVersion = "" }
+        XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright 1.1.")
+        s.desc = "Fast and fragile. A custom ship built by Ada with Shipwright 1.0."
+        XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright 1.1.")
+        s.desc = "Fast and fragile. A custom ship built by Ada with Shipwright."
+        XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright 1.1.")
+        Ship.appVersion = ""
+        s.desc = "Fast and fragile. A custom ship by mypenjustbroke built with Shipwright."
         let back = try JSONDecoder().decode(Ship.self, from: JSONEncoder().encode(s))
         XCTAssertEqual(back.creator, "Ada")
         // older files without the fields still load

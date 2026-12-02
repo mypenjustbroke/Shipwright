@@ -6,7 +6,11 @@ struct ShipwrightApp: App {
     @StateObject private var app = AppModel.shared
     @NSApplicationDelegateAdaptor(ShipwrightAppDelegate.self) private var delegate
 
-    init() { SnapshotMode.runIfRequested() }
+    init() {
+        // exported mod descriptions credit the version that built them
+        Ship.appVersion = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        SnapshotMode.runIfRequested()
+    }
 
     var body: some Scene {
         DocumentGroup(newDocument: ShipDocument()) { file in

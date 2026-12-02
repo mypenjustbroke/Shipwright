@@ -452,13 +452,18 @@ public struct Ship: Codable, Hashable, Sendable {
         if u.caseInsensitiveCompare(creator!) != .orderedSame, lastEditor != u { lastEditor = u }
     }
 
-    /// "A custom ship built by X with Shipwright." / "A custom ship built by X and customized by Y."
+    /// The running Shipwright's version ("1.1"), set by the app at launch; empty in tests/tools.
+    nonisolated(unsafe) public static var appVersion = ""
+
+    private static var shipwrightName: String { appVersion.isEmpty ? "Shipwright" : "Shipwright \(appVersion)" }
+
+    /// "A custom ship built by X with Shipwright 1.1." / "A custom ship built by X and customized by Y."
     public var attributionLine: String {
-        guard let c = creator, !c.isEmpty else { return "A custom ship built with Shipwright." }
+        guard let c = creator, !c.isEmpty else { return "A custom ship built with \(Self.shipwrightName)." }
         if let e = lastEditor, !e.isEmpty, e.caseInsensitiveCompare(c) != .orderedSame {
             return "A custom ship built by \(c) and customized by \(e)."
         }
-        return "A custom ship built by \(c) with Shipwright."
+        return "A custom ship built by \(c) with \(Self.shipwrightName)."
     }
 
     /// What the exported blueprint's description says: the user's text (minus any older
@@ -466,7 +471,7 @@ public struct Ship: Codable, Hashable, Sendable {
     public var exportDescription: String {
         var own = desc
         // drop earlier/legacy attribution sentences so they're never duplicated
-        for pattern in [#"A custom ship (by [^.]+ )?built (by [^.]+ )?with Shipwright\.?"#,
+        for pattern in [#"A custom ship (by [^.]+ )?built (by [^.]+ )?with Shipwright( [0-9]+(\.[0-9]+)*)?\.?"#,
                         #"A custom ship built by [^.]+ and customized by [^.]+\.?"#] {
             own = own.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
         }

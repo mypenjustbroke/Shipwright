@@ -1,4 +1,5 @@
 import SwiftUI
+import ShipwrightCore
 import AppKit
 
 // MARK: - Legal document windows (in-app, never the web)
@@ -62,7 +63,7 @@ struct OnboardingView: View {
                 Text("Your name").font(.headline)
                 TextField("Name or username", text: $name)
                     .textFieldStyle(.roundedBorder)
-                Label("This name is used for attribution. Ships you create are credited to you, and exported mods say “A custom ship built by \(name.isEmpty ? "[your name]" : name) with Shipwright.” If you edit someone else's ship, you're credited as its customizer. The name is saved inside each ship file you make or edit.",
+                Label("This name is used for attribution. Ships you create are credited to you, and exported mods say “A custom ship built by \(name.isEmpty ? "[your name]" : name) with Shipwright\(Ship.appVersion.isEmpty ? "" : " " + Ship.appVersion).” If you edit someone else's ship, you're credited as its customizer. The name is saved inside each ship file you make or edit.",
                       systemImage: "info.circle")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
