@@ -17,6 +17,8 @@ APP=dist/Shipwright.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Shipwright"
+# drop debug symbols: they embed this Mac's build paths (/Users/<name>/…)
+strip -S -x "$APP/Contents/MacOS/Shipwright" 2>/dev/null
 cp App/Info.plist "$APP/Contents/Info.plist"
 cp packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$APP" >/dev/null

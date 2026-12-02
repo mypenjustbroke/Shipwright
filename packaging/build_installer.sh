@@ -20,6 +20,8 @@ INST="dist/Install Shipwright.app"
 rm -rf "$INST"
 mkdir -p "$INST/Contents/MacOS" "$INST/Contents/Resources"
 cp "$BIN" "$INST/Contents/MacOS/ShipwrightInstaller"
+# drop debug symbols: they embed this Mac's build paths (/Users/<name>/…)
+strip -S -x "$INST/Contents/MacOS/ShipwrightInstaller" 2>/dev/null
 cp Installer/Info.plist "$INST/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set CFBundleShortVersionString $VER" -c "Set CFBundleVersion $BUILD" "$INST/Contents/Info.plist"
 cp packaging/AppIcon.icns "$INST/Contents/Resources/AppIcon.icns"
