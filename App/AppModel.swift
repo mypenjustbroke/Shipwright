@@ -29,7 +29,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var agreedVersion: Int = UserDefaults.standard.integer(forKey: "agreedLegalVersion")
     var agreedDate: Date? { UserDefaults.standard.object(forKey: "agreedLegalDate") as? Date }
 
-    /// Agreed to the current Terms of Use + Privacy Policy and set a name. (Declining is never stored.)
+    /// Agreed to the current Terms of Service + Privacy Policy and set a name. (Declining is never stored.)
     var hasAgreed: Bool {
         if ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT"] != nil { return true }
         return agreedVersion >= LegalDocument.version && !username.trimmingCharacters(in: .whitespaces).isEmpty

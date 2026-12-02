@@ -25,7 +25,7 @@ struct SettingsView: View {
                 Text("Used for attribution: ships you create are credited to you; ships you edit credit you as the customizer. Existing creators are never changed.")
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Button("Terms of Use") { LegalWindows.show(.terms) }
+                    Button("Terms of Service") { LegalWindows.show(.terms) }
                     Button("Privacy Policy") { LegalWindows.show(.privacy) }
                     Spacer()
                     if let d = app.agreedDate {

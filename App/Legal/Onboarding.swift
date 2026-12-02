@@ -71,10 +71,10 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Terms & privacy").font(.headline)
                 HStack(spacing: 16) {
-                    Button("Terms of Use") { LegalWindows.show(.terms) }.buttonStyle(.link)
+                    Button("Terms of Service") { LegalWindows.show(.terms) }.buttonStyle(.link)
                     Button("Privacy Policy") { LegalWindows.show(.privacy) }.buttonStyle(.link)
                 }
-                Toggle("I have read and agree to the Terms of Use and Privacy Policy", isOn: $agreed)
+                Toggle("I have read and agree to the Terms of Service and Privacy Policy", isOn: $agreed)
                     .toggleStyle(.checkbox)
             }
 
@@ -98,7 +98,7 @@ struct OnboardingView: View {
     private func decline() {
         let a = NSAlert()
         a.messageText = "You can't use Shipwright yet"
-        a.informativeText = "Shipwright can't be used until you agree to the Terms of Use and Privacy Policy. You can come back and agree at any time — just reopen Shipwright."
+        a.informativeText = "Shipwright can't be used until you agree to the Terms of Service and Privacy Policy. You can come back and agree at any time — just reopen Shipwright."
         a.alertStyle = .warning
         a.addButton(withTitle: "Review Again")
         a.addButton(withTitle: "Quit Shipwright")

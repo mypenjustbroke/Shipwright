@@ -21,7 +21,7 @@ struct ShipwrightApp: App {
             }
             CommandMenu("Tools") { HotkeyMenuItems(group: "Tools") }
             CommandGroup(after: .help) {
-                Button("Terms of Use") { LegalWindows.show(.terms) }
+                Button("Terms of Service") { LegalWindows.show(.terms) }
                 Button("Privacy Policy") { LegalWindows.show(.privacy) }
             }
             CommandGroup(after: .toolbar) {
