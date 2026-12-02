@@ -143,6 +143,7 @@ final class ShipwrightAppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT"] == nil else { return }
         Task { @MainActor in
+            DebugTrace.startPolling()
             OnboardingController.shared.showIfNeeded()
             // the document system may put up its Open panel a moment later — dismiss it while gated
             try? await Task.sleep(nanoseconds: 400_000_000)

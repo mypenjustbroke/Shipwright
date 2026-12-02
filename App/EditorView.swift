@@ -140,12 +140,13 @@ struct EditorView: View {
                     ExteriorView(ship: document.ship, zoom: zoom, animateToken: animateToken)
                 case .destruction:
                     DestructionView(ship: document.ship, zoom: zoom, playToken: destroyToken,
-                                    wreck: Binding(get: { document.ship.wreckSettings }, set: { document.ship.wreckSettings = $0 }))
+                                    wreck: Binding(get: { document.ship.wreckSettings }, set: { if $0 != document.ship.wreckSettings { document.ship.wreckSettings = $0 } }))
                 }
             }
             .frame(minWidth: 620)
 
-            InspectorView(ship: Binding(get: { document.ship }, set: { document.ship = $0 }), preview: preview,
+            // SwiftUI marks the document edited on any write, even an identical one, so only write real changes
+            InspectorView(ship: Binding(get: { document.ship }, set: { if $0 != document.ship { document.ship = $0 } }), preview: preview,
                           pendingShape: $pendingShape, createShape: createShape, tool: tool,
                           mirrorMode: $mirrorMode, mirrorAxisOverride: $mirrorAxisOverride, mirrorAxis2: mirrorAxis2,
                           multiSelect: $multiSelect, joinRooms: joinSelected,

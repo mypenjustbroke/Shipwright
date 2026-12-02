@@ -58,6 +58,10 @@ asked to quit first; if it has unsaved work it'll ask you to save.
   `dist/Shipwright-<version>.dmg` (`--release` = universal). Its source is `Installer/`; test it
   without touching /Applications via `INSTALLER_TARGET_DIR=<dir> INSTALLER_PREFS_DOMAIN=<test domain>
   INSTALLER_HEADLESS=fresh|update`, and render its screens with `INSTALLER_SNAPSHOT=<dir>`.
+- Document/window debugging: `SHIPWRIGHT_DEBUG_LOG=<file>` logs every document's edited state and
+  window changes; add `SHIPWRIGHT_DEBUG_OPEN=<.ftlship>` to script "new blank ship, then open a file"
+  and `SHIPWRIGHT_DEBUG_INVISIBLE=1` to keep the windows transparent. Run it as a renamed copy
+  (different bundle ID) so it can't touch the real app's settings.
 - UI check without showing a window: `SHIPWRIGHT_SNAPSHOT=/tmp/shots .build/debug/Shipwright`
   renders the main screens off-screen to PNGs and exits.
 - Hull previews: `SHIPWRIGHT_PREVIEW_DIR=/tmp/p swift test --filter testWritePreviews` (in ShipwrightCore).
