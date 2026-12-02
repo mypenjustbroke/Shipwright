@@ -357,6 +357,10 @@ final class AttributionTests: XCTestCase {
         XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright 1.1.")
         s.desc = "Fast and fragile. A custom ship built by Ada with Shipwright."
         XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright 1.1.")
+        Ship.appVersion = "1.1a"                       // letter suffix
+        XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright 1.1a.")
+        s.desc = "Fast and fragile. A custom ship built by Ada with Shipwright 1.1a."
+        XCTAssertEqual(s.exportDescription, "Fast and fragile. A custom ship built by Ada with Shipwright 1.1a.")
         Ship.appVersion = ""
         s.desc = "Fast and fragile. A custom ship by mypenjustbroke built with Shipwright."
         let back = try JSONDecoder().decode(Ship.self, from: JSONEncoder().encode(s))

@@ -471,7 +471,7 @@ public struct Ship: Codable, Hashable, Sendable {
     public var exportDescription: String {
         var own = desc
         // drop earlier/legacy attribution sentences so they're never duplicated
-        for pattern in [#"A custom ship (by [^.]+ )?built (by [^.]+ )?with Shipwright( [0-9]+(\.[0-9]+)*)?\.?"#,
+        for pattern in [#"A custom ship (by [^.]+ )?built (by [^.]+ )?with Shipwright( [0-9]+(\.[0-9]+)*[a-z]?)?\.?"#,
                         #"A custom ship built by [^.]+ and customized by [^.]+\.?"#] {
             own = own.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
         }

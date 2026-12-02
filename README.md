@@ -28,9 +28,14 @@ doesn't work on Apple-Silicon Macs.
   that would break the game. Your game files are never touched.
 
 ## Install
-Download `Shipwright-<version>.dmg`, open it and run **Install Shipwright**. Shipwright isn't
-notarized, so the first time macOS blocks it: right-click **Install Shipwright** → **Open**
-(or System Settings → Privacy & Security → **Open Anyway**).
+Download `Shipwright-<version>.dmg`, open it and run **Install Shipwright**.
+
+Shipwright isn't notarized by Apple, so macOS blocks the installer the first time:
+1. Double-click **Install Shipwright**. macOS says it can't verify the app; click **Done**.
+2. Open **System Settings → Privacy & Security**, scroll down to the message about
+   "Install Shipwright", and click **Open Anyway**. Confirm with your password or Touch ID.
+
+You only do this once: the Shipwright it installs opens normally, including after updates.
 
 - **Not installed yet:** it copies Shipwright to Applications and opens it to the setup screen.
 - **Already installed:** choose **Update** (keeps your settings: name, game and mods folders,
