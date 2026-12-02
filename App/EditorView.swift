@@ -78,6 +78,7 @@ struct EditorView: View {
     @Environment(\.undoManager) private var undo
 
     @State private var tool: Tool = .select
+    @State private var hostWindow: NSWindow?
     @State private var selection: Selection = .none
     @State private var zoom: CGFloat = 1.0
     @State private var tab: InspectorTab = .ship
@@ -197,13 +198,15 @@ struct EditorView: View {
         }
         .onChange(of: document.ship) { _, new in
             // credit whoever is editing: first person = creator (fixed), anyone else = latest customizer
-            guard app.hasAgreed else { return }
+            guard app.hasAgreed, !document.needsSetup else { return }
             var s = new
             s.recordEdit(by: app.username)
             if s.creator != new.creator || s.lastEditor != new.lastEditor { document.ship = s }
         }
         .focusedSceneValue(\.editorActions, EditorActions(perform: perform))
-        .background(WindowAccessor { window in SingleDocumentWindow.adopt(window) })
+        .background(WindowAccessor { window in hostWindow = window; SingleDocumentWindow.adopt(window); keepBlankDocumentClean() })
+        .onChange(of: document.ship) { _, _ in keepBlankDocumentClean() }
+        .onChange(of: document.needsSetup) { _, _ in keepBlankDocumentClean() }
         .onDeleteCommand(perform: deleteSelection)
         .onExitCommand { multiSelect = [] }
         .onChange(of: multiSelect) { _, m in if m.count >= 2 { tab = .rooms } }
@@ -227,9 +230,31 @@ struct EditorView: View {
             if case .room = s { tab = .rooms } else if case .mount = s { tab = .hull } else if case .engine = s { tab = .hull }
         }
         .sheet(isPresented: Binding(get: { document.needsSetup && app.hasAgreed }, set: { _ in })) {
-            SetupView(document: $document).environmentObject(app)
+            SetupView(document: $document, cancel: closeBlankDocument).environmentObject(app)
         }
         .alert(item: $alert) { a in Alert(title: Text(a.title), message: Text(a.message)) }
+    }
+
+    /// A document still on the New Ship screen has nothing to save: keep it un-edited so closing or
+    /// quitting never asks "Save Untitled?" (that prompt can't show over the setup sheet, which
+    /// used to leave Quit stuck).
+    private func keepBlankDocumentClean() {
+        guard document.needsSetup, let w = hostWindow else { return }
+        DispatchQueue.main.async {
+            (w.windowController?.document as? NSDocument)?.updateChangeCount(.changeCleared)
+            w.isDocumentEdited = false
+        }
+    }
+
+    /// New Ship ▸ Cancel: close this blank window without a save prompt.
+    private func closeBlankDocument() {
+        guard let w = hostWindow else { return }
+        if let doc = w.windowController?.document as? NSDocument {
+            doc.updateChangeCount(.changeCleared)
+            doc.close()
+        } else {
+            w.close()
+        }
     }
 
     private var availableTools: [Tool] {

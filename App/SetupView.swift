@@ -6,6 +6,7 @@ import ShipwrightCore
 struct SetupView: View {
     @EnvironmentObject var app: AppModel
     @Binding var document: ShipDocument
+    var cancel: () -> Void = {}
     @State private var slot = "PLAYER_SHIP_HARD_2"
     @State private var importChoice = "PLAYER_SHIP_HARD"
     @State private var error: String?
@@ -81,6 +82,12 @@ struct SetupView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(6)
             }
             if let error { Text(error).foregroundStyle(.red).font(.caption) }
+            HStack {
+                Spacer()
+                Button("Cancel", action: cancel)
+                    .keyboardShortcut(.cancelAction)
+                    .help("Close this window without making a ship")
+            }
         }
         .padding(24)
         .frame(width: 520)
