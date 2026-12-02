@@ -15,6 +15,9 @@ struct ShipwrightApp: App {
                 .frame(minWidth: 1100, minHeight: 680)
         }
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Shipwright") { AboutWindow.show() }
+            }
             CommandGroup(after: .saveItem) {
                 Divider()
                 HotkeyMenuItems(group: "Ship")

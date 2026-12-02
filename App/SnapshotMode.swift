@@ -129,6 +129,7 @@ enum SnapshotMode {
 
         shots.append(("onboarding", AnyView(OnboardingView()), CGSize(width: 520, height: 430)))
         shots.append(("legal_terms", AnyView(LegalDocumentView(doc: .terms)), CGSize(width: 560, height: 480)))
+        shots.append(("about", AnyView(AboutView().fixedSize()), CGSize(width: 400, height: 420)))
 
         for (name, view, size) in shots {
             let light = ProcessInfo.processInfo.environment["SHIPWRIGHT_SNAPSHOT_LIGHT"] != nil
