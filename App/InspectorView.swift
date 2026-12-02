@@ -121,6 +121,7 @@ struct SystemsPane: View {
     let joinRooms: () -> Void
 
     var body: some View {
+        PowerSection(ship: $ship)
         if !multiSelect.isEmpty {
             let units = Set(ship.rooms.filter { multiSelect.contains($0.id) }.map { $0.groupID ?? $0.id })
             Section {
@@ -355,8 +356,6 @@ struct LoadoutPane: View {
             Stepper("Missiles: \(ship.missiles)", value: $ship.missiles, in: 0...99)
             Stepper("Drone parts: \(ship.droneParts)", value: $ship.droneParts, in: 0...99)
         } header: { header("Ship") }
-
-        PowerSection(ship: $ship)
 
         Section {
             Stepper("Weapon slots: \(ship.weaponSlots)", value: $ship.weaponSlots, in: 1...4)

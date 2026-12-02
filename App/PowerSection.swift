@@ -1,117 +1,174 @@
 import SwiftUI
 import ShipwrightCore
 
-/// Loadout ▸ Power: the reactor the ship starts with and how its bars are spread over the
-/// installed systems (each system's starting level), all in one place.
+/// Systems ▸ Power: the reactor and every installed system's starting level as clickable bars.
+/// Click a cell to set the level; colours show which bars the reactor covers and which it can't.
 struct PowerSection: View {
     @Binding var ship: Ship
+    @State private var hover: Hover?
+    @State private var pulse: UUID?          // row that just changed, for a brief flash
+
+    private struct Hover: Equatable { var row: UUID?; var index: Int }   // row nil = reactor
+    private static let reactorRow = UUID()
 
     var body: some View {
         let b = PowerBudget(ship)
+        let over = overflow(b)
         Section {
-            Stepper(value: $ship.maxPower, in: 1...30) {
-                HStack {
-                    Text("Reactor")
-                    Spacer()
-                    Text("\(ship.maxPower) bars").monospacedDigit().foregroundStyle(.secondary)
+            reactorRow(b)
+            status(b)
+            VStack(spacing: 3) {
+                ForEach(b.consumers) { line in
+                    systemRow(line, overFrom: over[line.id] ?? line.level)
                 }
             }
-            if ship.maxPower > PowerBudget.upgradeCap {
-                Label("Above \(PowerBudget.upgradeCap), FTL's normal reactor upgrade cap. The game accepts it, but the reactor can't be upgraded further.",
-                      systemImage: "info.circle")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            ReactorMeter(budget: b)
-                .frame(height: 16)
-                .padding(.vertical, 2)
-
-            summary(b)
-
             if b.consumers.isEmpty {
-                Text("No installed systems draw reactor power yet. Assign systems to rooms on the Rooms tab.")
+                Text("No installed systems draw reactor power yet. Assign systems to rooms below.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            ForEach(b.consumers) { line in levelRow(line) }
-
             if !b.subsystems.isEmpty {
-                Text("Subsystems (no reactor power)").font(.caption.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 4)
-                ForEach(b.subsystems) { line in levelRow(line) }
+                Text("SUBSYSTEMS · NO REACTOR POWER").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 2)
+                VStack(spacing: 3) {
+                    ForEach(b.subsystems) { line in systemRow(line, overFrom: line.level) }
+                }
             }
-
-            if b.spare < 0 {
-                Button("Grow Reactor to \(min(30, b.demand)) Bars") { ship.fitReactorToSystems() }
-                    .help("Make the reactor big enough to run every installed system at full level")
-            }
-
-            Text("FTL starts each system at the level set here and gives it reactor bars automatically. Weapons and Drones start switched off, so their bars are free until you power a weapon or drone. Systems you can buy later aren't listed: they start at level 1 once bought.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        } header: { header("Power") }
-    }
-
-    @ViewBuilder
-    private func summary(_ b: PowerBudget) -> some View {
-        if b.spare >= 0 {
-            Text("Systems use \(b.demand) of \(b.reactor) bars — \(b.spare) spare.")
-                .font(.caption).monospacedDigit()
-        } else {
-            Label("Systems want \(b.demand) bars but the reactor has \(b.reactor). In game you'll have to choose what to power (\(-b.spare) short).",
-                  systemImage: "exclamationmark.triangle.fill")
-                .font(.caption).foregroundStyle(.orange)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func levelRow(_ line: PowerBudget.Line) -> some View {
-        Stepper(value: Binding(get: { line.level }, set: { ship.setStartingLevel($0, of: line.id) }),
-                in: 1...line.kind.maxPower) {
-            HStack(spacing: 6) {
-                Image(systemName: line.kind.symbol).frame(width: 18).foregroundStyle(line.kind.powerColor)
-                Text(line.kind.displayName)
-                Spacer()
-                PowerPips(level: line.level, max: line.kind.maxPower, color: line.kind.powerColor)
-                Text("\(line.level)").monospacedDigit().frame(width: 16, alignment: .trailing)
-            }
-        }
-    }
-}
-
-/// One bar per reactor unit, coloured by the system it feeds (FTL's reactor column, laid flat).
-private struct ReactorMeter: View {
-    let budget: PowerBudget
-
-    var body: some View {
-        let cells = max(budget.reactor, budget.demand)
-        let fills: [Color] = budget.consumers.flatMap { Array(repeating: $0.kind.powerColor, count: $0.level) }
-        GeometryReader { g in
-            let gap: CGFloat = cells > 20 ? 1 : 2
-            let w = max(1, (g.size.width - gap * CGFloat(cells - 1)) / CGFloat(cells))
-            HStack(spacing: gap) {
-                ForEach(0..<cells, id: \.self) { i in
-                    let over = i >= budget.reactor
+            HStack(spacing: 12) {
+                HStack(spacing: 3) {
                     RoundedRectangle(cornerRadius: 1.5)
-                        .fill(i < fills.count ? fills[i].opacity(over ? 0.35 : 1) : Color.secondary.opacity(0.18))
-                        .overlay(over ? RoundedRectangle(cornerRadius: 1.5).strokeBorder(.orange, lineWidth: 1) : nil)
-                        .frame(width: w)
+                        .fill(LinearGradient(colors: [SystemKind.shields.powerColor, SystemKind.engines.powerColor, SystemKind.weapons.powerColor], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 14, height: 8)
+                    Text("powered").foregroundStyle(.secondary)
+                }
+                legend(Color.yellow.opacity(0.35), "spare")
+                legend(.orange, "reactor can't cover")
+                legend(Color.secondary.opacity(0.25), "unused")
+                Spacer()
+                if b.spare < 0 {
+                    Button("Grow Reactor to \(min(30, b.demand))") { withAnimation(.snappy) { ship.fitReactorToSystems() }; flash(Self.reactorRow) }
+                        .controlSize(.small)
+                        .help("Make the reactor big enough to run every installed system at full level")
+                }
+            }
+            .font(.caption2)
+        } header: { header("Power") }
+        .onChange(of: pulse) { _, v in
+            guard v != nil else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { withAnimation(.easeOut(duration: 0.3)) { pulse = nil } }
+        }
+    }
+
+    // MARK: rows
+
+    private func reactorRow(_ b: PowerBudget) -> some View {
+        // reactor bars, coloured by the system each one feeds (HUD order)
+        let fills: [Color] = b.consumers.flatMap { Array(repeating: $0.kind.powerColor, count: $0.level) }
+        let hovered = hover?.row == nil ? hover?.index : nil
+        return HStack(spacing: 6) {
+            Image(systemName: "bolt.fill").frame(width: 16).foregroundStyle(.yellow)
+            Text("Reactor").frame(width: 82, alignment: .leading)
+            cells(count: 30, gap: 1.5, height: 16) { i in
+                let inReactor = i < ship.maxPower
+                let preview = hovered.map { i <= $0 }
+                let color: Color
+                if i < fills.count { color = inReactor ? fills[i] : .orange }
+                else { color = inReactor ? Color.yellow.opacity(0.35) : Color.secondary.opacity(0.12) }
+                return Cell(color: color,
+                            outline: preview == true ? .white : (inReactor ? nil : (i < fills.count ? .orange : nil)),
+                            dim: preview == false && inReactor)
+            } onHover: { hover = $0.map { Hover(row: nil, index: $0) } }
+              onClick: { i in withAnimation(.snappy) { ship.maxPower = i + 1 }; flash(Self.reactorRow) }
+            Text("\(ship.maxPower)").monospacedDigit().frame(width: 20, alignment: .trailing)
+        }
+        .scaleEffect(pulse == Self.reactorRow ? 1.02 : 1)
+        .help("Click a cell to set the reactor size. Each cell is coloured by the system that bar powers; yellow cells are spare.")
+    }
+
+    private func systemRow(_ line: PowerBudget.Line, overFrom: Int) -> some View {
+        let maxLevel = line.kind.maxPower
+        let hovered = hover?.row == line.id ? hover?.index : nil
+        return HStack(spacing: 6) {
+            Image(systemName: line.kind.symbol).frame(width: 16).foregroundStyle(line.kind.powerColor)
+            Text(line.kind.displayName).lineLimit(1).frame(width: 82, alignment: .leading)
+            cells(count: 8, gap: 2, height: 14) { i in
+                guard i < maxLevel else { return Cell(color: .clear, outline: nil, dim: false, hidden: true) }
+                let filled = i < line.level
+                let willFill = hovered.map { i <= $0 }
+                let color: Color = filled ? (i >= overFrom ? .orange : line.kind.powerColor)
+                                          : (willFill == true ? line.kind.powerColor.opacity(0.45) : Color.secondary.opacity(0.18))
+                return Cell(color: color, outline: hovered == i ? .white : nil, dim: willFill == false && filled)
+            } onHover: { hover = $0.map { Hover(row: line.id, index: $0) } }
+              onClick: { i in
+                guard i < maxLevel else { return }
+                withAnimation(.snappy) { ship.setStartingLevel(i + 1, of: line.id) }
+                flash(line.id)
+            }
+            Text("\(line.level)").monospacedDigit().frame(width: 20, alignment: .trailing)
+                .foregroundStyle(overFrom < line.level ? .orange : .primary)
+        }
+        .scaleEffect(pulse == line.id ? 1.03 : 1, anchor: .leading)
+        .help(overFrom < line.level
+              ? "\(line.level - overFrom) of \(line.kind.displayName)'s \(line.level) bars aren't covered by the reactor (orange). Click a cell to change the level."
+              : "Click a cell to set \(line.kind.displayName)'s starting level (max \(maxLevel)).")
+    }
+
+    private func status(_ b: PowerBudget) -> some View {
+        Group {
+            if b.spare >= 0 {
+                Label("Systems use \(b.demand) of \(b.reactor) reactor bars — \(b.spare) spare", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Label("Systems want \(b.demand) bars, reactor has \(b.reactor) — \(-b.spare) short. You'll choose what to power in game.",
+                      systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+        }
+        .font(.caption).monospacedDigit()
+        .fixedSize(horizontal: false, vertical: true)
+        .animation(.snappy, value: b.spare)
+    }
+
+    // MARK: helpers
+
+    /// For each consumer, the level index at which its bars stop fitting in the reactor (HUD order).
+    private func overflow(_ b: PowerBudget) -> [UUID: Int] {
+        var used = 0, out: [UUID: Int] = [:]
+        for l in b.consumers {
+            out[l.id] = max(0, min(l.level, b.reactor - used))
+            used += l.level
+        }
+        return out
+    }
+
+    private func flash(_ id: UUID) { withAnimation(.spring(duration: 0.2)) { pulse = id } }
+
+    private func legend(_ c: Color, _ s: String) -> some View {
+        HStack(spacing: 3) { RoundedRectangle(cornerRadius: 1.5).fill(c).frame(width: 8, height: 8); Text(s).foregroundStyle(.secondary) }
+    }
+
+    private struct Cell { var color: Color; var outline: Color?; var dim: Bool; var hidden = false }
+
+    private func cells(count: Int, gap: CGFloat, height: CGFloat,
+                       style: @escaping (Int) -> Cell,
+                       onHover: @escaping (Int?) -> Void,
+                       onClick: @escaping (Int) -> Void) -> some View {
+        GeometryReader { g in
+            let w = max(2, (g.size.width - gap * CGFloat(count - 1)) / CGFloat(count))
+            HStack(spacing: gap) {
+                ForEach(0..<count, id: \.self) { i in
+                    let c = style(i)
+                    RoundedRectangle(cornerRadius: 2)
+                        .fill(c.color.opacity(c.dim ? 0.55 : 1))
+                        .overlay(c.outline.map { RoundedRectangle(cornerRadius: 2).strokeBorder($0, lineWidth: 1.5) })
+                        .frame(width: w, height: height)
+                        .opacity(c.hidden ? 0 : 1)
+                        .contentShape(Rectangle())
+                        .onHover { inside in if inside { onHover(c.hidden ? nil : i) } else { onHover(nil) } }
+                        .onTapGesture { onClick(i) }
                 }
             }
         }
-        .help("Each cell is one reactor bar. Orange-outlined cells are power the systems want beyond the reactor.")
-    }
-}
-
-private struct PowerPips: View {
-    let level: Int, max: Int, color: Color
-    var body: some View {
-        HStack(spacing: 1.5) {
-            ForEach(0..<max, id: \.self) { i in
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(i < level ? color : Color.secondary.opacity(0.2))
-                    .frame(width: 5, height: 10)
-            }
-        }
+        .frame(height: height)
+        .onHover { if !$0 { onHover(nil) } }
     }
 }
 
@@ -119,7 +176,7 @@ extension SystemKind {
     var powerColor: Color {
         switch self {
         case .shields: return Color(red: 0.30, green: 0.62, blue: 0.95)
-        case .engines: return Color(red: 0.95, green: 0.55, blue: 0.20)
+        case .engines: return Color(red: 0.95, green: 0.72, blue: 0.25)
         case .oxygen: return Color(red: 0.45, green: 0.80, blue: 0.85)
         case .medbay, .clonebay: return Color(red: 0.40, green: 0.78, blue: 0.40)
         case .weapons: return Color(red: 0.90, green: 0.30, blue: 0.30)
