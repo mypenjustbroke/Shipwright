@@ -27,8 +27,21 @@ doesn't work on Apple-Silicon Macs.
 - **Export a Slipstream `.ftl` mod** that replaces one hangar slot. A validator blocks exports
   that would break the game. Your game files are never touched.
 
+## Install
+Download `Shipwright-<version>.dmg`, open it and run **Install Shipwright**. Shipwright isn't
+notarized, so the first time macOS blocks it: right-click **Install Shipwright** → **Open**
+(or System Settings → Privacy & Security → **Open Anyway**).
+
+- **Not installed yet:** it copies Shipwright to Applications and opens it to the setup screen.
+- **Already installed:** choose **Update** (keeps your settings: name, game and mods folders,
+  Slipstream, hotkeys) or **Fresh install** (also erases those settings, so Shipwright starts at
+  the setup screen again).
+
+Either way your `.ftlship` files and exported mods are never touched. A running Shipwright is
+asked to quit first; if it has unsaved work it'll ask you to save.
+
 ## Use
-1. `packaging/build_app.sh --install` → `/Applications/Shipwright.app`
+1. Install as above, or build it yourself: `packaging/build_app.sh --install` → `/Applications/Shipwright.app`
 2. ⌘N → *Starter Layout*, *Empty Grid* or *Open Game Ship*.
 3. Tools (toolbar): **Select** (move/resize rooms, pick mounts), **Rooms** (drag to draw),
    **Doors** (click a wall), **Mounts** (click to add), **Move Art** (imported images).
@@ -41,6 +54,10 @@ doesn't work on Apple-Silicon Macs.
   (tests read your real `ftl.dat` if FTL is installed via Steam; they import + re-export every
   player ship).
 - `App/` — SwiftUI shell, built with SwiftPM (`swift build`); no Xcode project.
+- Installer: `packaging/build_installer.sh [--release]` → `dist/Install Shipwright.app` and
+  `dist/Shipwright-<version>.dmg` (`--release` = universal). Its source is `Installer/`; test it
+  without touching /Applications via `INSTALLER_TARGET_DIR=<dir> INSTALLER_PREFS_DOMAIN=<test domain>
+  INSTALLER_HEADLESS=fresh|update`, and render its screens with `INSTALLER_SNAPSHOT=<dir>`.
 - UI check without showing a window: `SHIPWRIGHT_SNAPSHOT=/tmp/shots .build/debug/Shipwright`
   renders the main screens off-screen to PNGs and exits.
 - Hull previews: `SHIPWRIGHT_PREVIEW_DIR=/tmp/p swift test --filter testWritePreviews` (in ShipwrightCore).

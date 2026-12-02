@@ -12,5 +12,10 @@ let package = Package(
             path: "App",
             exclude: ["Info.plist"]
         ),
+        .executableTarget(
+            name: "ShipwrightInstaller",
+            path: "Installer",
+            exclude: ["Info.plist"]
+        ),
     ]
 )
