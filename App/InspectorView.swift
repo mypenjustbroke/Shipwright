@@ -352,10 +352,11 @@ struct LoadoutPane: View {
     var body: some View {
         Section {
             Stepper("Hull: \(ship.health)", value: $ship.health, in: 1...60)
-            Stepper("Reactor: \(ship.maxPower)", value: $ship.maxPower, in: 1...30)
             Stepper("Missiles: \(ship.missiles)", value: $ship.missiles, in: 0...99)
             Stepper("Drone parts: \(ship.droneParts)", value: $ship.droneParts, in: 0...99)
         } header: { header("Ship") }
+
+        PowerSection(ship: $ship)
 
         Section {
             Stepper("Weapon slots: \(ship.weaponSlots)", value: $ship.weaponSlots, in: 1...4)
