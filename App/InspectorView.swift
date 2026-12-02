@@ -258,15 +258,20 @@ struct SystemsPane: View {
             } else {
                 Text("\(room.w)×\(room.h) tiles at (\(room.x), \(room.y)) — room #\(idx)").foregroundStyle(.secondary)
             }
-            let currentKind = current.first { $0.kind != .clonebay }?.kind ?? current.first?.kind
+            // the medical pair shows whichever one is installed at start
+            let currentKind = current.first { [.medbay, .clonebay].contains($0.kind) && $0.start }?.kind
+                ?? current.first { $0.kind != .clonebay }?.kind ?? current.first?.kind
             LabeledContent("System") {
                 Menu {
                     Button("Empty") { ship.assign(nil, toRoom: target.id, catalog: app.catalog) }
                     Divider()
-                    let fits = SystemKind.allCases.filter { $0 != .clonebay && SystemSizes.fits($0, w: target.w, h: target.h, catalog: app.catalog) }
-                    let misfits = SystemKind.allCases.filter { $0 != .clonebay && !fits.contains($0) }
+                    let fits = SystemKind.allCases.filter { SystemSizes.fits($0, w: target.w, h: target.h, catalog: app.catalog) }
+                    let misfits = SystemKind.allCases.filter { !fits.contains($0) }
                     ForEach(fits) { k in
-                        Button { ship.assign(k, toRoom: target.id, catalog: app.catalog) } label: {
+                        Button {
+                            if k == .medbay || k == .clonebay { ship.setMedical(k, inRoom: target.id, catalog: app.catalog) }
+                            else { ship.assign(k, toRoom: target.id, catalog: app.catalog) }
+                        } label: {
                             Label(k.displayName + (k == currentKind ? "  ✓" : ""), systemImage: k.symbol)
                         }
                     }
@@ -291,13 +296,14 @@ struct SystemsPane: View {
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.caption).foregroundStyle(.orange)
             }
-            if current.contains(where: { $0.kind == .medbay }) {
-                Toggle("Clone Bay can be bought instead", isOn: Binding(
-                    get: { current.contains { $0.kind == .clonebay } },
-                    set: { on in
-                        if on { ship.assign(.clonebay, toRoom: target.id, catalog: app.catalog) }
-                        else { ship.systems.removeAll { $0.kind == .clonebay } }
-                    }))
+            if let k = currentKind, k == .medbay || k == .clonebay {
+                let other: SystemKind = k == .medbay ? .clonebay : .medbay
+                Toggle("\(other.displayName) can be bought instead", isOn: Binding(
+                    get: { current.contains { $0.kind == other } },
+                    set: { on in ship.setMedical(k, inRoom: target.id, catalog: app.catalog, keepAlternative: on) }))
+                Text("FTL lets a ship have a Medbay or a Clone Bay, not both, so they share this room — like the stock ships.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Button("Delete Room", role: .destructive) { ship.deleteRoomOrGroup(id: room.id); selection = .none }
         } header: { header("Room") }

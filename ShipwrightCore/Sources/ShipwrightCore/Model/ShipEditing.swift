@@ -28,6 +28,24 @@ public extension Ship {
                                         start: !otherStarts && !kind.isOptionalByDefault, interiorImage: img))
     }
 
+    /// Make Medbay or Clone Bay the room's starting system, keeping the other in the same room as
+    /// the buyable alternative (how every stock ship does it: FTL lets you own only one of the two).
+    mutating func setMedical(_ kind: SystemKind, inRoom roomID: UUID, catalog: GameCatalog?, keepAlternative: Bool = true) {
+        precondition(kind == .medbay || kind == .clonebay)
+        guard let room = room(id: roomID) else { return }
+        let other: SystemKind = kind == .medbay ? .clonebay : .medbay
+        // the room holds only the medical pair; neither may live in another room
+        systems.removeAll { ($0.roomID == roomID && ![.medbay, .clonebay].contains($0.kind))
+            || ([.medbay, .clonebay].contains($0.kind) && $0.roomID != roomID) }
+        func upsert(_ k: SystemKind, start: Bool) {
+            if let i = systems.firstIndex(where: { $0.kind == k }) { systems[i].start = start; return }
+            let img = k == .clonebay ? nil : catalog?.interiorChoices(for: k, w: room.w, h: room.h).first
+            systems.append(SystemAssignment(kind: k, roomID: roomID, power: k.defaultPower, start: start, interiorImage: img))
+        }
+        upsert(kind, start: true)
+        if keepAlternative { upsert(other, start: false) } else { systems.removeAll { $0.kind == other } }
+    }
+
     /// Re-pick interior images after a room is resized (keeps choices that still fit).
     mutating func refreshInteriors(catalog: GameCatalog?) {
         guard let catalog else { return }

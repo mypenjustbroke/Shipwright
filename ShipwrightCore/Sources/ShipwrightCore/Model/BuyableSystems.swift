@@ -48,8 +48,14 @@ public enum BuyableSystems {
         if !have.contains(.clonebay), let med = ship.systems.first(where: { $0.kind == .medbay }) {
             placed.append(SystemAssignment(kind: .clonebay, roomID: med.roomID, power: 1, start: false))
         }
+        // …and a ship that starts with a Clone Bay keeps the Medbay alternative in that same room
+        if !have.contains(.medbay), let clone = ship.systems.first(where: { $0.kind == .clonebay }),
+           let room = ship.room(id: clone.roomID) {
+            let img = catalog?.interiorChoices(for: .medbay, w: room.w, h: room.h).first
+            placed.append(SystemAssignment(kind: .medbay, roomID: clone.roomID, power: 1, start: false, interiorImage: img))
+        }
 
-        for k in priority where !have.contains(k) {
+        for k in priority where !have.contains(k) && !placed.contains(where: { $0.kind == k }) {
             let empty = ship.rooms.filter { !usedRooms.contains($0.id) }
             // prefer a room FTL has art for (smallest that fits), else any empty room
             let fitting = empty.filter { SystemSizes.fits(k, w: $0.w, h: $0.h, catalog: catalog) }
